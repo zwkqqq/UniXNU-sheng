@@ -61,7 +61,7 @@ jobs:
       - name: Build static aarch64 f2fs-shrink
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu file
+          sudo apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross file
           aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror \
             core/scripts/dual_sys/f2fs-shrink.c -o f2fs-shrink
           file f2fs-shrink
