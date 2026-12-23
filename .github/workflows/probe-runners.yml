@@ -1,0 +1,28 @@
+name: probe-runners
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        label: [macos-15, macos-15-intel, macos-14, macos-13, macos-26]
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 4
+    steps:
+      - name: Info
+        run: |
+          echo "LABEL=${{ matrix.label }}"
+          uname -a
+          sw_vers
+          echo "ARCH=$(uname -m)"
+          xcodebuild -version || true
+          ls /Applications | grep -i xcode || true
+          brew --prefix || true
+          which hdiutil zstd python3 || true
