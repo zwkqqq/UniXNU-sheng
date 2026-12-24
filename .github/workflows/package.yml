@@ -276,6 +276,10 @@ jobs:
               raise SystemExit('No saved seed. Supply the ORIGINAL seed for an existing installation, or select init_data for a FIRST installation')
           PY
 
+      - name: patch ShengUfs root partition name
+        working-directory: device
+        run: python3 scripts/patch-ufs-partition.py
+
       - name: package
         working-directory: device
         env:
@@ -296,6 +300,8 @@ jobs:
           args=(
             --os "$OS_PROFILE"
             --page-size "$PAGE_SIZE"
+            --kernel-arg=native-ufs-partition=unixnu
+            --kernel-arg=data-reset=1
             --ram "$RAM_TARGET"
             --gpu-backend native
             --unixnu ../UniXNU
