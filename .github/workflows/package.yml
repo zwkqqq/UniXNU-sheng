@@ -301,7 +301,6 @@ jobs:
             --os "$OS_PROFILE"
             --page-size "$PAGE_SIZE"
             --kernel-arg=native-ufs-partition=unixnu
-            --kernel-arg=data-reset=1
             --ram "$RAM_TARGET"
             --gpu-backend native
             --unixnu ../UniXNU
