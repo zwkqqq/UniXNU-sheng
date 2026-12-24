@@ -52,7 +52,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}
+  group: package-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}-${{ inputs.data_size_gib }}-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
