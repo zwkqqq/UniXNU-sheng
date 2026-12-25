@@ -305,6 +305,11 @@ jobs:
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
           key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ inputs.data_size_gib }}
 
+      - name: Enable Accessibility Keyboard in Data seed
+        working-directory: device
+        env:/n          WORK_DIR: ${{ steps.refs.outputs.work_dir }}
+        run: python3 scripts/enable-touch-keyboard-seed.py ../UniXNU "$WORK_DIR/runtime/data.dbr"
+
       - name: Stage artifacts
         env:
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
