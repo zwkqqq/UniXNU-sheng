@@ -283,11 +283,12 @@ jobs:
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
         run: |
           python3 - <<'PY'
-          import hashlib, struct, subprocess, sys
+          import contextlib, hashlib, struct, sys
           from pathlib import Path
           sys.path.insert(0, 'scripts')
           from unixnu.cli import parser
           from unixnu.config import Context
+          from unixnu import userdata
           from unixnu.ipsw import Ipsw
           ctx = Context(parser().parse_args(['build', 'userdata', '-D', '../device', '--os', 'macos-27']))
           source = Ipsw(ctx)
@@ -300,36 +301,45 @@ jobs:
                   for header in sorted(root.glob(f'*/{name}/manifest.header.bin')):
                       data = header.read_bytes()
                       seen.append(str(header))
-                      if len(data) != 544 or data[:8] != b'VROOT01\x00':
+                      if len(data) < 160 or data[:8] != b'VROOT01\x00':
                           continue
                       magic, ver, hlen, bsize, flags, img_bytes, blocks, uuid, isha, tsha, anchor, gen = struct.unpack('<8s4I2Q16s32s32s32sQ', data[:160])
                       if img_bytes == image_bytes and blocks == count and isha == image_sha and tsha == table_sha:
                           return header
-              raise SystemExit(f'{name}: no signed root policy header matches the original image; looked at {seen}')
+              raise SystemExit(f'{name}: no signed root policy header matches the raw image; looked at {seen}')
           objects = []
           for window in ctx.board['userdata']['windows']:
               name = window['name']
-              image = Path(source.disk_image(window['component']))
+              dmg = Path(source.disk_image(window['component']))
+              size = userdata.image_size(dmg)
+              print(f'{name}: raw disk {size} bytes from {dmg}', flush=True)
               table = out / f'{name}.hashes.bin'
               image_hash, table_hash = hashlib.sha256(), hashlib.sha256()
-              count, left = 0, image.stat().st_size
-              with image.open('rb') as src, table.open('wb') as dst:
-                  while left:
-                      chunk = src.read(min(4096, left))
-                      if not chunk:
-                          raise SystemExit(f'{name}: short read from {image}')
-                      digest = hashlib.sha256(chunk).digest()
-                      image_hash.update(chunk)
-                      table_hash.update(digest)
-                      dst.write(digest)
-                      left -= len(chunk)
-                      count += 1
-                  if src.read(1):
-                      raise SystemExit(f'{name}: trailing data in {image}')
-              header = find_header(name, image_hash.digest(), image.stat().st_size, table_hash.digest(), count)
+              count, done = 0, 0
+              buf = bytearray()
+              with table.open('wb') as dst, contextlib.closing(userdata.disk_blocks(dmg, size)) as blocks:
+                  for data in blocks:
+                      image_hash.update(data)
+                      done += len(data)
+                      buf += data
+                      n = len(buf) // 4096 * 4096
+                      if n:
+                          mv = memoryview(buf)
+                          for i in range(0, n, 4096):
+                              digest = hashlib.sha256(mv[i:i + 4096]).digest()
+                              table_hash.update(digest)
+                              dst.write(digest)
+                              count += 1
+                          del buf[:n]
+                          print(f'{name}: {done}/{size} bytes hashed', flush=True)
+              if done != size or buf:
+                  raise SystemExit(f'{name}: raw stream {done}/{size} bytes, {len(buf)} trailing bytes')
+              header = find_header(name, image_hash.digest(), size, table_hash.digest(), count)
               print(f'{name}: {count} blocks, table {table_hash.hexdigest()}, matches {header}', flush=True)
-              objects += ['--object', f'{name}.vroot={table}']
-          subprocess.run(['./unixnu', 'build', 'userdata', '--os', 'macos-27', *objects], check=True)
+              objects.append(f'{name}.vroot={table}')
+          ctx.args.object = objects
+          image = userdata.build(ctx)
+          print('userdata image:', image, flush=True)
           PY
           ls -l "$WORK_DIR/userdata/" "$WORK_DIR/vroot/"
           cat "$WORK_DIR/userdata/userdata-root.json"
