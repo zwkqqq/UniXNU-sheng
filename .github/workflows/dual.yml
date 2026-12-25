@@ -324,9 +324,8 @@ jobs:
                       buf += data
                       n = len(buf) // 4096 * 4096
                       if n:
-                          mv = memoryview(buf)
                           for i in range(0, n, 4096):
-                              digest = hashlib.sha256(mv[i:i + 4096]).digest()
+                              digest = hashlib.sha256(buf[i:i + 4096]).digest()
                               table_hash.update(digest)
                               dst.write(digest)
                               count += 1
