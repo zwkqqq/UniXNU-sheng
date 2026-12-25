@@ -44,7 +44,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-dual-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}
+  group: package-dual-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
