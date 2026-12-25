@@ -242,6 +242,10 @@ jobs:
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
           key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ inputs.data_size_gib }}
 
+      - name: patch ShengUfs root partition name
+        working-directory: device
+        run: python3 scripts/patch-ufs-partition.py
+
       - name: package
         working-directory: device
         env:
@@ -262,6 +266,7 @@ jobs:
           args=(
             --os "$OS_PROFILE"
             --page-size "$PAGE_SIZE"
+            --kernel-arg=native-ufs-partition=unixnu
             --ram "$RAM_TARGET"
             --gpu-backend native
             --unixnu ../UniXNU
