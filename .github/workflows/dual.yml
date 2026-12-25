@@ -340,8 +340,8 @@ jobs:
           image = userdata.build(ctx)
           print('userdata image:', image, flush=True)
           PY
-          ls -l "$WORK_DIR/userdata/" "$WORK_DIR/vroot/"
-          cat "$WORK_DIR/userdata/userdata-root.json"
+          ls -l "$GITHUB_WORKSPACE/$WORK_DIR/userdata/" "$GITHUB_WORKSPACE/$WORK_DIR/vroot/"
+          cat "$GITHUB_WORKSPACE/$WORK_DIR/userdata/userdata-root.json"
 
       - uses: actions/cache/save@v4
         if: always() && steps.refs.outputs.uses_seed == 'true' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
