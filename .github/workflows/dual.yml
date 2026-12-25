@@ -283,18 +283,55 @@ jobs:
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
         run: |
           python3 - <<'PY'
-          import subprocess, sys
+          import hashlib, struct, subprocess, sys
+          from pathlib import Path
           sys.path.insert(0, 'scripts')
           from unixnu.cli import parser
           from unixnu.config import Context
+          from unixnu.ipsw import Ipsw
           ctx = Context(parser().parse_args(['build', 'userdata', '-D', '../device', '--os', 'macos-27']))
+          source = Ipsw(ctx)
+          out = ctx.work / 'vroot'
+          out.mkdir(parents=True, exist_ok=True)
+          policy_roots = [ctx.tree / 'scripts/policies', ctx.device / 'scripts/policies']
+          def find_header(name, image_sha, image_bytes, table_sha, count):
+              seen = []
+              for root in policy_roots:
+                  for header in sorted(root.glob(f'*/{name}/manifest.header.bin')):
+                      data = header.read_bytes()
+                      seen.append(str(header))
+                      if len(data) != 544 or data[:8] != b'VROOT01\x00':
+                          continue
+                      magic, ver, hlen, bsize, flags, img_bytes, blocks, uuid, isha, tsha, anchor, gen = struct.unpack('<8s4I2Q16s32s32s32sQ', data[:160])
+                      if img_bytes == image_bytes and blocks == count and isha == image_sha and tsha == table_sha:
+                          return header
+              raise SystemExit(f'{name}: no signed root policy header matches the original image; looked at {seen}')
           objects = []
           for window in ctx.board['userdata']['windows']:
               name = window['name']
-              objects += ['--object', f'{name}.vroot={ctx.tree}/build/verified-root-{name}/hashes.bin']
+              image = Path(source.disk_image(window['component']))
+              table = out / f'{name}.hashes.bin'
+              image_hash, table_hash = hashlib.sha256(), hashlib.sha256()
+              count, left = 0, image.stat().st_size
+              with image.open('rb') as src, table.open('wb') as dst:
+                  while left:
+                      chunk = src.read(min(4096, left))
+                      if not chunk:
+                          raise SystemExit(f'{name}: short read from {image}')
+                      digest = hashlib.sha256(chunk).digest()
+                      image_hash.update(chunk)
+                      table_hash.update(digest)
+                      dst.write(digest)
+                      left -= len(chunk)
+                      count += 1
+                  if src.read(1):
+                      raise SystemExit(f'{name}: trailing data in {image}')
+              header = find_header(name, image_hash.digest(), image.stat().st_size, table_hash.digest(), count)
+              print(f'{name}: {count} blocks, table {table_hash.hexdigest()}, matches {header}', flush=True)
+              objects += ['--object', f'{name}.vroot={table}']
           subprocess.run(['./unixnu', 'build', 'userdata', '--os', 'macos-27', *objects], check=True)
           PY
-          ls -l "$WORK_DIR/userdata/"
+          ls -l "$WORK_DIR/userdata/" "$WORK_DIR/vroot/"
           cat "$WORK_DIR/userdata/userdata-root.json"
 
       - uses: actions/cache/save@v4
@@ -306,6 +343,7 @@ jobs:
           key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ inputs.data_size_gib }}
 
       - name: Enable Accessibility Keyboard in Data seed
+        continue-on-error: true
         working-directory: device
         env:
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
