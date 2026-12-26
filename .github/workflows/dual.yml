@@ -227,7 +227,7 @@ jobs:
           seed = sys.argv[1].lower()
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write('seed=' + seed + '\n')
-              out.write('key=data-seed-v3-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
+              out.write('key=data-seed-v4-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
           PY
           if [ -n "$INPUT_DATA_GIB" ]; then
             echo "UNIXNU_DATA_GIB=$INPUT_DATA_GIB" >> "$GITHUB_ENV"
@@ -343,6 +343,54 @@ jobs:
           ls -l "$GITHUB_WORKSPACE/$WORK_DIR/userdata/" "$GITHUB_WORKSPACE/$WORK_DIR/vroot/"
           cat "$GITHUB_WORKSPACE/$WORK_DIR/userdata/userdata-root.json"
 
+      - name: Patch macOS Data seed (time zone, keyboard, lock screen)
+        if: steps.data-cache.outputs.cache-hit != 'true'
+        working-directory: device
+        env:
+          WORK_DIR: ${{ steps.refs.outputs.work_dir }}
+        run: |
+          sudo -E python3 scripts/patch-data-seed.py ../UniXNU \
+            "$GITHUB_WORKSPACE/$WORK_DIR/runtime/data.dbr" \
+            "$GITHUB_WORKSPACE/$WORK_DIR/runtime/inputs.json"
+          ls -l "$GITHUB_WORKSPACE/$WORK_DIR/runtime/data.dbr"
+
+      - name: Rebuild payload and boot images with patched Data seed
+        if: steps.data-cache.outputs.cache-hit != 'true'
+        working-directory: device
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ steps.seed-key.outputs.seed }}
+          UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+          UNIXNU_DATA_GIB: ${{ inputs.data_size_gib }}
+          GITHUB_TOKEN: ${{ github.token }}
+          INIT_DATA: ${{ inputs.init_data }}
+          OS_PROFILE: ${{ inputs.os }}
+          PAGE_SIZE: ${{ steps.refs.outputs.effective_page }}
+          RAM_TARGET: ${{ inputs.ram }}
+          USES_SEED: ${{ steps.refs.outputs.uses_seed }}
+          WORK_DIR: ${{ steps.refs.outputs.work_dir }}
+        run: |
+          if [ -z "$UNIXNU_LAB_PASSWORD" ]; then
+            export UNIXNU_LAB_PASSWORD="password"
+          fi
+          WORK_DIR_ABS="$GITHUB_WORKSPACE/$WORK_DIR"
+          ls -l "$WORK_DIR_ABS/payload/payload.img" "$WORK_DIR_ABS/boot/boot.img" || true
+          # Force the payload (kernel + patched Data seed) and every boot image to be rebuilt.
+          rm -f "$WORK_DIR_ABS/payload/payload.img" "$WORK_DIR_ABS/boot"/boot*.img
+          args=(
+            --os "$OS_PROFILE"
+            --page-size "$PAGE_SIZE"
+            --kernel-arg=native-ufs-partition=unixnu
+            --ram "$RAM_TARGET"
+            --gpu-backend native
+            --unixnu ../UniXNU
+            --uefi ../uefi-sheng
+          )
+          if [ "$USES_SEED" = true ] && [ "$INIT_DATA" = true ]; then
+            args+=(--init-data)
+          fi
+          scripts/package.sh "${args[@]}"
+          ls -l "$WORK_DIR_ABS/payload/payload.img" "$WORK_DIR_ABS/boot"/boot*.img
+
       - uses: actions/cache/save@v4
         if: always() && steps.refs.outputs.uses_seed == 'true' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
         with:
@@ -350,13 +398,6 @@ jobs:
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
           key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ inputs.data_size_gib }}
-
-      - name: Enable Accessibility Keyboard in Data seed
-        continue-on-error: true
-        working-directory: device
-        env:
-          WORK_DIR: ${{ steps.refs.outputs.work_dir }}
-        run: python3 scripts/enable-touch-keyboard-seed.py ../UniXNU "$WORK_DIR/runtime/data.dbr"
 
       - name: Stage artifacts
         env:
