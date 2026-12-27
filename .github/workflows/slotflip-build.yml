@@ -1,0 +1,40 @@
+name: slotflip-build
+
+on:
+  push:
+    branches:
+      - slotflip-tool
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu
+      - name: Build host test binary and arm64 static binary
+        run: |
+          cd tools/slotflip
+          gcc -O2 -Wall -Wextra -o slotflip_host slotflip.c
+          aarch64-linux-gnu-gcc -O2 -Wall -Wextra -static -s -o slotflip slotflip.c
+          file slotflip slotflip_host
+          sha256sum slotflip slotflip_host | tee SHA256SUMS
+      - name: Self-test on synthetic GPT image
+        run: |
+          cd tools/slotflip
+          python3 selftest.py ./slotflip_host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slotflip
+          retention-days: 3
+          path: |
+            tools/slotflip/slotflip
+            tools/slotflip/slotflip_host
+            tools/slotflip/SHA256SUMS
