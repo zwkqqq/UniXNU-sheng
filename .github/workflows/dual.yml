@@ -106,6 +106,13 @@ jobs:
           }
           UNIXNU_REF=$(resolve_ref "UniXNU/UniXNU" "$INPUT_UNIXNU_REF")
           NATIVEMETAL_REF=$(resolve_ref "UniXNU/NativeMetal" "")
+          # Pin companion repos to commits verified against this device branch so upstream
+          # drift (e.g. GopFramebuffer calling new sheng_display_standby_mmio_ready) cannot
+          # break a build mid-flight; an explicit unixnu_ref input still overrides.
+          if [ -z "$INPUT_UNIXNU_REF" ]; then
+            UNIXNU_REF="fed8ee0afac76b60b02ef549c244bc39ec4dc63c"
+          fi
+          NATIVEMETAL_REF="6e484f522ef620d1fa93a58a32f3f27ea054b43e"
           EFFECTIVE_PAGE="$PAGE_INPUT"
           OS_DIR="macos-27.3-26C5035r"
           CFG_DIR=$([ "$EFFECTIVE_PAGE" = "4k" ] && echo "sheng_macos_4k" || echo "sheng_macos")
