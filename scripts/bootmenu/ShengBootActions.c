@@ -141,6 +141,57 @@ ShengSetPmicRebootReason (
   }
 }
 
+/* One-shot "boot HyperOS once" request in PMK8550 SDAM0 (PPID 0x071) byte 0x49:
+ * the same piano bootflag contract the pre-UEFI Stage 0 selector and Android use.
+ * 0x00 is the factory baseline (default = UEFI menu), 0xA0|bits is ours with
+ * bit0 ONCE_ANDROID; the selector consumes it back to 0x00 before jumping to
+ * the stock HyperOS kernel in the same slot, so the next cold boot returns to
+ * the menu without touching any GPT or UFS attribute. */
+#define SHENG_SDAM_FLAG_CELL  0x49U
+#define SHENG_FLAG_ONCE_ANDROID 0xA1U
+
+STATIC BOOLEAN
+ShengRequestOneShotHyperos (
+  VOID
+  )
+{
+  struct br_arbiter Arbiter = {
+    (volatile UINT32 *)(UINTN)0x0C400000ULL,
+    (volatile UINT32 *)(UINTN)0x0C42D000ULL,
+    0
+  };
+  struct br_found Found;
+  UINT8 Old = 0, After = 0;
+
+  if (br_find (&Arbiter, &Found) != 0 || Found.owner != (int)Arbiter.ee) {
+    UniXNULog ("bootmenu: SDAM0 arbiter not found; cannot write bootflag");
+    return FALSE;
+  }
+  if (br_read8 ((volatile UINT32 *)(UINTN)0x0C440000ULL, &Arbiter, Found.apid,
+                SHENG_SDAM_FLAG_CELL, &Old) != 0) {
+    UniXNULog ("bootmenu: SDAM0 0x71:0x49 read failed");
+    return FALSE;
+  }
+  /* Refuse to overwrite a byte that is neither the 0x00 baseline nor ours. */
+  if (Old != 0x00 && ((Old & 0xF8U) != 0xA0U || (Old & 0x03U) == 0x03U)) {
+    UniXNULog ("bootmenu: SDAM0 flag 0x%02x is foreign; not writing", (UINT32)Old);
+    return FALSE;
+  }
+  if (br_write8 ((volatile UINT32 *)(UINTN)0x0C500000ULL, Found.apid,
+                 SHENG_SDAM_FLAG_CELL, (UINT8)SHENG_FLAG_ONCE_ANDROID) != 0) {
+    UniXNULog ("bootmenu: SDAM0 0x71:0x49 write failed");
+    return FALSE;
+  }
+  if (br_read8 ((volatile UINT32 *)(UINTN)0x0C440000ULL, &Arbiter, Found.apid,
+                SHENG_SDAM_FLAG_CELL, &After) != 0 || After != (UINT8)SHENG_FLAG_ONCE_ANDROID) {
+    UniXNULog ("bootmenu: SDAM0 0x71:0x49 verify failed (%u->%u)",
+               (UINT32)Old, (UINT32)After);
+    return FALSE;
+  }
+  UniXNULog ("bootmenu: SDAM0 0x71:0x49 %u -> %u (once Android)", (UINT32)Old, (UINT32)After);
+  return TRUE;
+}
+
 STATIC EFI_STATUS
 ShengSetUfsBootLun (
   IN SHARKY_SLOT TargetSlot
@@ -280,9 +331,11 @@ UniXNURunShengAction (
 {
   switch (Action) {
     case UniXNUActionHyperos:
-      UniXNULog ("action: switch active slot to A (HyperOS)");
-      ShengSwitchActiveSlotAllLuns (SharkySlotA);
-      (VOID)ShengWriteMiscBcb ("");
+      UniXNULog ("action: one-shot HyperOS (SDAM flag + cold reset)");
+      if (!ShengRequestOneShotHyperos ()) {
+        UniXNULog ("action: bootflag write failed; trying slot switch");
+        ShengSwitchActiveSlotAllLuns (SharkySlotA);
+      }
       ShengSetPmicRebootReason (BR_REBOOT_NORMAL);
       ShengClearDloadAndSdi ();
       ShengColdReboot ();
