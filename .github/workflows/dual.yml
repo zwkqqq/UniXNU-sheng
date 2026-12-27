@@ -41,7 +41,7 @@ on:
         default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: package-dual-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}-${{ github.run_id }}
@@ -142,6 +142,9 @@ jobs:
           path: uefi-sheng
           submodules: false
 
+      - name: Patch UniXNU core boot menu (HyperOS / Recovery / Fastboot actions)
+        run: python3 device/scripts/patch-unixnu-bootmenu.py UniXNU
+
       - name: select Xcode
         run: |
           XCODE_DEV=""
@@ -240,7 +243,7 @@ jobs:
           path: |
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ inputs.data_size_gib }}
+          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ inputs.data_size_gib }}-v6-bootmenu
 
       - name: patch ShengUfs root partition name
         working-directory: device
@@ -343,15 +346,26 @@ jobs:
           ls -l "$GITHUB_WORKSPACE/$WORK_DIR/userdata/" "$GITHUB_WORKSPACE/$WORK_DIR/vroot/"
           cat "$GITHUB_WORKSPACE/$WORK_DIR/userdata/userdata-root.json"
 
-      - name: Patch macOS Data seed (time zone, keyboard, lock screen)
+      - name: Build ShengTabletUI companion (kernel HID soft keyboard + rotation)
+        if: steps.data-cache.outputs.cache-hit != 'true'
+        working-directory: device
+        run: |
+          python3 scripts/build-tablet-ui.py "$GITHUB_WORKSPACE/tablet-ui-out"
+          ls -la "$GITHUB_WORKSPACE/tablet-ui-out"
+
+      - name: Patch macOS Data seed (time zone, pinyin, vkbd, tablet UI, updater)
         if: steps.data-cache.outputs.cache-hit != 'true'
         working-directory: device
         env:
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
+          BUILD_VERSION: v1.0.0-os404-${{ github.run_number }}
         run: |
           sudo -E python3 scripts/patch-data-seed.py ../UniXNU \
             "$GITHUB_WORKSPACE/$WORK_DIR/runtime/data.dbr" \
-            "$GITHUB_WORKSPACE/$WORK_DIR/runtime/inputs.json"
+            "$GITHUB_WORKSPACE/$WORK_DIR/runtime/inputs.json" \
+            --tablet-ui "$GITHUB_WORKSPACE/tablet-ui-out" \
+            --update-dir scripts/update \
+            --version "$BUILD_VERSION"
           ls -l "$GITHUB_WORKSPACE/$WORK_DIR/runtime/data.dbr"
 
       - name: Rebuild payload and boot images with patched Data seed
@@ -397,7 +411,7 @@ jobs:
           path: |
             ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
             ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
-          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ inputs.data_size_gib }}
+          key: ${{ steps.seed-key.outputs.key }}-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ inputs.data_size_gib }}-v6-bootmenu
 
       - name: Stage artifacts
         env:
@@ -522,3 +536,54 @@ jobs:
             device/build.log
           retention-days: 3
           if-no-files-found: ignore
+
+  publish-release:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-dual-images
+          path: release
+      - name: Build manifest.json
+        env:
+          VERSION: v1.0.0-os404-${{ github.run_number }}
+          COMMIT: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          rel = Path('release')
+          boot = rel / 'boot-12gb.img'
+          seed = rel / 'data.dbr'
+          sha = hashlib.sha256(boot.read_bytes()).hexdigest()
+          seed_sha = hashlib.sha256(seed.read_bytes()).hexdigest() if seed.is_file() else ''
+          manifest = {
+            "version": os.environ['VERSION'],
+            "commit": os.environ['COMMIT'],
+            "firmware_profile": "OS4.0.4.0.XNXCNXM",
+            "os_profile": "macos-27.3-26C5035r",
+            "boot_sha256": sha,
+            "boot_size": boot.stat().st_size,
+            "data_ramdisk_sha256": seed_sha,
+            "download_url": "https://github.com/" + os.environ['REPO'] + "/releases/latest/download/boot-12gb.img",
+            "note": "Only boot_b is replaced; unixnu Data / account / files are preserved. Requires same data_ramdisk_sha256 as the installed build."
+          }
+          (rel / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+          print(json.dumps(manifest, indent=2))
+          PY
+          cp "repo/tools/update/刷入UniXNU更新.bat" release/
+          cp "repo/tools/update/切回UniXNU启动菜单.bat" release/
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v1.0.0-os404-${{ github.run_number }}
+        run: |
+          gh release create "$VERSION" \
+            --title "$VERSION (OS4.0.4.0 stable)" \
+            --notes "UniXNU-sheng project update: stable display args, OS4.0.4.0 charging table, kernel HID soft keyboard, Chinese Pinyin, Asia/Shanghai, in-app updater, 4-option boot menu (macOS / HyperOS / Recovery / Fastboot)." \
+            release/boot-12gb.img release/manifest.json "release/刷入UniXNU更新.bat" "release/切回UniXNU启动菜单.bat"
