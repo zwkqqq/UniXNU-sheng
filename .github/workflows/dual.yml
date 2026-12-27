@@ -145,6 +145,9 @@ jobs:
       - name: Patch UniXNU core boot menu (HyperOS / Recovery / Fastboot actions)
         run: python3 device/scripts/patch-unixnu-bootmenu.py UniXNU
 
+      - name: Add UFS BlockIo stack to the sheng firmware
+        run: python3 device/scripts/patch-uefi-ufs.py device uefi-sheng
+
       - name: select Xcode
         run: |
           XCODE_DEV=""
