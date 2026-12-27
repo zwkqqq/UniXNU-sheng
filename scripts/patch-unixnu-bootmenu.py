@@ -100,7 +100,7 @@ def main() -> None:
     replace_once(
         payload_py,
         'timeout = {spec.get("timeout", 3)}',
-        "timeout = 8",
+        "timeout = 30",
     )
     replace_once(
         payload_py,
@@ -110,7 +110,7 @@ def main() -> None:
     replace_once(
         payload_py,
         """        config += (f'[[entry]]\\nid = "install"\\ntitle = {json.dumps(install.get("title", "Install and boot"))}\\n'""",
-        """        config += (f'[[entry]]\\nid = "install"\\nenabled = false\\ntitle = {json.dumps(install.get("title", "Install and boot"))}\\n'""",
+        """        config += (f'[[entry]]\\nid = "install"\\ntitle = "2. Initialize macOS Data and boot"\\n'""",
     )
     replace_once(
         payload_py,
@@ -121,11 +121,11 @@ def main() -> None:
         config += ('[[entry]]\\nid = "tools"\\ntitle = "Tools"\\ntype = "action"\\naction = "tools"\\n')
 """,
         """    # Sheng four-option boot menu: macOS / HyperOS / Recovery / Fastboot.
-    config += ('[[entry]]\\nid = "hyperos"\\ntitle = "2. HyperOS (switch to A slot)"\\n'
+    config += ('[[entry]]\\nid = "hyperos"\\ntitle = "3. HyperOS (switch to A slot)"\\n'
                'type = "action"\\naction = "hyperos"\\n'
                'confirm = "Switch active slot to A and reboot into HyperOS?"\\n'
-               '[[entry]]\\nid = "recovery"\\ntitle = "3. Recovery"\\ntype = "action"\\naction = "recovery"\\n'
-               '[[entry]]\\nid = "fastboot"\\ntitle = "4. Fastboot"\\ntype = "action"\\naction = "fastboot"\\n')
+               '[[entry]]\\nid = "recovery"\\ntitle = "4. Recovery"\\ntype = "action"\\naction = "recovery"\\n'
+               '[[entry]]\\nid = "fastboot"\\ntitle = "5. Fastboot"\\ntype = "action"\\naction = "fastboot"\\n')
 """,
     )
     print("patch-unixnu-bootmenu: OK")
