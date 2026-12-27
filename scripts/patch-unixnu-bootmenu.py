@@ -93,24 +93,34 @@ def main() -> None:
         "  gEfiUfsDeviceConfigProtocolGuid   ## SOMETIMES_CONSUMES\n",
     )
 
-    # 6. Generate the four-option boot menu in unixnu.toml (core payload builder).
+    # 6. Generate the five-option boot menu in unixnu.toml (core payload builder):
+    #    1. HyperOS (default, no confirmation so the countdown can boot it)
+    #    2. macOS
+    #    3. Initialize macOS Data and boot
+    #    4. Recovery
+    #    5. Fastboot
     payload_py = CORE / "scripts/unixnu/payload.py"
     if not payload_py.is_file():
         raise SystemExit(f"patch-unixnu-bootmenu: missing {payload_py}")
     replace_once(
         payload_py,
         'timeout = {spec.get("timeout", 3)}',
-        "timeout = 30",
+        "timeout = 8",
+    )
+    replace_once(
+        payload_py,
+        'default = "xnu"',
+        'default = "hyperos"',
     )
     replace_once(
         payload_py,
         """        f'[[entry]]\\nid = "xnu"\\ntitle = "{spec.get("title", "UniXNU")}"\\ntype = "xnu"\\npath = "Payloads/kernel.macho"\\n{initrd}'""",
-        """        f'[[entry]]\\nid = "xnu"\\ntitle = "1. macOS ({spec.get("title", "UniXNU")})"\\ntype = "xnu"\\npath = "Payloads/kernel.macho"\\n{initrd}'""",
+        """        f'[[entry]]\\nid = "xnu"\\ntitle = "2. macOS ({spec.get("title", "UniXNU")})"\\ntype = "xnu"\\npath = "Payloads/kernel.macho"\\n{initrd}'""",
     )
     replace_once(
         payload_py,
         """        config += (f'[[entry]]\\nid = "install"\\ntitle = {json.dumps(install.get("title", "Install and boot"))}\\n'""",
-        """        config += (f'[[entry]]\\nid = "install"\\ntitle = "2. Initialize macOS Data and boot"\\n'""",
+        """        config += (f'[[entry]]\\nid = "install"\\ntitle = "3. Initialize macOS Data and boot"\\n'""",
     )
     replace_once(
         payload_py,
@@ -120,12 +130,27 @@ def main() -> None:
     if spec.get('tools'):
         config += ('[[entry]]\\nid = "tools"\\ntitle = "Tools"\\ntype = "action"\\naction = "tools"\\n')
 """,
-        """    # Sheng four-option boot menu: macOS / HyperOS / Recovery / Fastboot.
-    config += ('[[entry]]\\nid = "hyperos"\\ntitle = "3. HyperOS (switch to A slot)"\\n'
+        """    # Sheng five-option boot menu: HyperOS (default) / macOS / Initialize macOS Data / Recovery / Fastboot.
+    config += ('[[entry]]\\nid = "hyperos"\\ntitle = "1. HyperOS (switch to A slot)"\\n'
                'type = "action"\\naction = "hyperos"\\n'
-               'confirm = "Switch active slot to A and reboot into HyperOS?"\\n'
                '[[entry]]\\nid = "recovery"\\ntitle = "4. Recovery"\\ntype = "action"\\naction = "recovery"\\n'
                '[[entry]]\\nid = "fastboot"\\ntitle = "5. Fastboot"\\ntype = "action"\\naction = "fastboot"\\n')
+""",
+    )
+    replace_once(
+        payload_py,
+        "    (stage / 'EFI/UniXNU/unixnu.toml').write_text(config)\n",
+        """    # Reorder the entries so HyperOS is the first item the menu shows.
+    _blocks = config.split('[[entry]]')
+    _picked = []
+    for _eid in ('hyperos', 'xnu', 'install', 'recovery', 'fastboot'):
+        for _i, _block in enumerate(_blocks[1:]):
+            if f'id = "{_eid}"' in _block:
+                _picked.append('[[entry]]' + _block)
+                del _blocks[_i + 1]
+                break
+    config = _blocks[0] + ''.join(_picked)
+    (stage / 'EFI/UniXNU/unixnu.toml').write_text(config)
 """,
     )
     print("patch-unixnu-bootmenu: OK")
