@@ -32,9 +32,9 @@ on:
         type: boolean
         default: true
       data_size_gib:
-        description: "macOS Data size in GiB (must fit inside unixnu together with ~16.4 GiB root + 1 GiB log reserve)"
+        description: "macOS Data size in GiB (must fit inside the 128 GiB unixnu partition: ~16.4 GiB root + 1 GiB log reserve, max ~110)"
         type: string
-        default: "140"
+        default: "108"
       unique_chip_id:
         description: "Optional 8-hex-digit platform seed (empty: secret UNIXNU_UNIQUE_CHIP_ID, else default 00000001)"
         type: string
@@ -226,6 +226,13 @@ jobs:
           fi
           if [ -n "$INPUT_DATA_GIB" ] && ! [[ "$INPUT_DATA_GIB" =~ ^[1-9][0-9]*$ ]]; then
             echo "data_size_gib must be a positive integer GiB, got '$INPUT_DATA_GIB'" >&2
+            exit 1
+          fi
+          # The unixnu partition is 128 GiB: 16.4 GiB root image + 1 GiB log reserve leave ~110.6 GiB.
+          # A larger seed makes ShengUfs refuse the persistent Data store ("size"), after which every
+          # Data disk write returns kIOReturnNotReady (APFS fsync loop, black screen). 108 GiB verified.
+          if [ -n "$INPUT_DATA_GIB" ] && [ "$INPUT_DATA_GIB" -gt 110 ]; then
+            echo "data_size_gib=$INPUT_DATA_GIB does not fit the 128 GiB unixnu partition (max 110)" >&2
             exit 1
           fi
           python3 - "$SEED" <<'PY'
