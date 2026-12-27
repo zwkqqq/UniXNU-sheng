@@ -1100,6 +1100,20 @@ extern "C" bool sheng_display_standby_clocks_gated(void) {
     return st != nullptr && isClocksGated(st);
 }
 
+// Lock-free, side-effect-free hardware MMIO readiness check for display flip/MMIO callers.
+// Mirrors the upstream fix/standby-mmio-ready contract: not ready while the system is asleep,
+// while Stage 1D has gated branch clocks, or when the last hardware audit saw MDP not running.
+// Before the standby probe exists (bootloader clocks active) and before the first audit
+// sample, report ready so early boot flips are not blocked.
+extern "C" bool sheng_display_standby_mmio_ready(void) {
+    if (__builtin_expect(__atomic_load_n(&sheng_system_sleeping, __ATOMIC_ACQUIRE) != 0u, 0)) return false;
+    StandbyState *st = __atomic_load_n(&gState, __ATOMIC_ACQUIRE);
+    if (!st) return true;
+    if (st->inSystemSleep || isClocksGated(st)) return false;
+    if (st->audit.samples == 0) return true;
+    return st->audit.mmio_ready != 0u && sheng_disp_cbcr_is_running(st->audit.mdp);
+}
+
 extern "C" bool sheng_display_standby_mmio_enter(void) {
     StandbyState *st = __atomic_load_n(&gState, __ATOMIC_ACQUIRE);
     if (!st) return true;
