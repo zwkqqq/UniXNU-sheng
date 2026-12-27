@@ -1,0 +1,39 @@
+name: build-selector
+
+# 编译 sheng Stage 0 预 UEFI 选择器（selector.bin），用于把原厂 HyperOS 内核 +
+# 选择器 + 官方 BootShim/FD/UNXNFAT1 载荷打包进同一个 boot_a 镜像。
+# 选择器源码来自 lihaoyun6/Sheng-XNU-DualBooter（BSD-2-Clause-Patent），
+# 本地改动：MENU_TIMEOUT_SEC=0，菜单由 UEFI 内的五项菜单承担。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  selector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM/clang
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang llvm make
+
+      - name: Build selector.bin
+        run: |
+          set -euo pipefail
+          LLVM_DIR=$(ls -d /usr/lib/llvm-* 2>/dev/null | sort -V | tail -n 1)
+          echo "LLVM_DIR=$LLVM_DIR"
+          "$LLVM_DIR/bin/clang" --version
+          make -C selector all AARCH64_CC="$LLVM_DIR/bin/clang" LLVM_BIN="$LLVM_DIR/bin"
+          ls -l selector/build/selector.bin
+          sha256sum selector/build/selector.bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selector-bin
+          path: selector/build/selector.bin
+          if-no-files-found: error
