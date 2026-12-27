@@ -286,6 +286,7 @@ def main():
     INSTALL_ENTRY = f'''
 [[entry]]
 id = "install"
+enabled = false
 title = "Install and boot ({ENTRY_TITLE})"
 confirm = "ERASE all iPadOS user data and install again?"
 confirm_titles = ["Erase Data, skip Hello, boot", "Erase Data, show Hello, boot"]
@@ -296,17 +297,33 @@ path = "Payloads/kernel.macho"
 '''
     (STAGE / 'EFI/UniXNU/unixnu.toml').write_text(f'''version = 1
 [boot]
-timeout = 3
+timeout = 8
 default = "xnu"
 [kits]
 autoload = false
 {'' if firmware_loader else '[[driver]]' + chr(10) + 'path = "Payloads/DarwinBoot.efi"'}
 [[entry]]
 id = "xnu"
-title = "Boot ({ENTRY_TITLE})"
+title = "1. macOS ({ENTRY_TITLE})"
 type = "xnu"
 path = "Payloads/kernel.macho"
 {INITRD_LINE}args = "{KERNEL_ARGS}"
+[[entry]]
+id = "hyperos"
+title = "2. HyperOS (switch to A slot)"
+type = "action"
+action = "hyperos"
+confirm = "Switch active slot to A and reboot into HyperOS?"
+[[entry]]
+id = "recovery"
+title = "3. Recovery"
+type = "action"
+action = "recovery"
+[[entry]]
+id = "fastboot"
+title = "4. Fastboot"
+type = "action"
+action = "fastboot"
 {INSTALL_ENTRY}''')
 
     make_fat_image(STAGE, FAT_IMAGE)

@@ -14,14 +14,25 @@ Changes written into the seed's /System/Volumes/Data template tree:
     (autoLoginUserScreenLocked=false, showInputMenu=true)
   * Screensaver / display sleep: never ask for a password
     (askForPassword=0, askForPasswordDelay=0, user idleTime=0)
+  * Simplified Chinese Pinyin input source enabled by default (SCIM.ITABC)
+  * Virtual HID keyboard layout (1-1575-0 -> ANSI 40) so the kernel-backed
+    ShengVkbdDevice is not blocked by KeyboardSetupAssistant
+  * Optional ShengTabletUI.app + LaunchAgent (kernel HID soft keyboard,
+    manual rotation, keyboard-cover auto-hide) baked into the Data seed
+  * Optional unixnu-update LaunchAgent + VERSION / SEED_SHA256 files
 
 The existing auto-login password record (/private/etc/kcpassword for
 unixnu/password created by make-macos-data-seed.py --auto-login) is left
 untouched, so first boot still logs in without any input.
 
 Usage (run as root so on-disk owners stay correct):
-    sudo python3 scripts/patch-data-seed.py ../UniXNU "$WORK_DIR/runtime/data.dbr" "$WORK_DIR/runtime/inputs.json"
+    sudo python3 scripts/patch-data-seed.py ../UniXNU "$WORK_DIR/runtime/data.dbr" \
+        "$WORK_DIR/runtime/inputs.json" \
+        --tablet-ui "$WORK_DIR/tablet-ui-out" \
+        --update-dir scripts/update \
+        --version "v1.0.0+<commit>" --seed-sha256 "<sha>"
 """
+import argparse
 import hashlib
 import json
 import os
@@ -43,6 +54,11 @@ KEYBOARD_PREFS = {
     'virtualKeyboardMouseOption': 0,
     'virtualKeyboardHideUITransparencyLevel': 1.0,
     'dwellHideUIEnabled': False,
+}
+PINYIN_SOURCE = {
+    'InputSourceKind': 'Keyboard Input Method',
+    'KeyboardLayoutIdentifier': -1,
+    'InputSourceID': 'com.apple.inputmethod.SCIM.ITABC',
 }
 
 
@@ -77,12 +93,44 @@ def replace_symlink(path, target):
     log(f'symlink {path} -> {target}')
 
 
-def patch_tree(mount):
+def install_file(src, dst, mode=0o644, root=True):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    os.chmod(dst, mode)
+    if root:
+        os.chown(dst, 0, 0)
+    log(f'installed {dst.name} -> {dst}')
+
+
+def install_tree(src, dst, root=True):
+    shutil.copytree(src, dst, dirs_exist_ok=True)
+    if root:
+        for p in [dst] + list(dst.rglob('*')):
+            try:
+                os.chown(p, 0, 0)
+            except OSError:
+                pass
+    log(f'installed {src.name} -> {dst}')
+
+
+def enable_pinyin(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = plistlib.loads(path.read_bytes()) if path.is_file() else {}
+    enabled = list(data.get('AppleEnabledInputSources') or [])
+    if not any(x.get('InputSourceID') == PINYIN_SOURCE['InputSourceID'] for x in enabled):
+        enabled.append(dict(PINYIN_SOURCE))
+    data['AppleEnabledInputSources'] = enabled
+    data['AppleSelectedInputSources'] = [dict(PINYIN_SOURCE)]
+    path.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
+    log(f'pinyin enabled in {path}')
+
+
+def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
     # 1. Time zone -> Asia/Shanghai (UTC+8)
     replace_symlink(mount / 'private/etc/localtime', '/var/db/timezone/localtime')
     replace_symlink(mount / 'private/var/db/timezone/localtime', ZONEINFO_PATH)
 
-    # 2. System-wide (login window) accessibility keyboard
+    # 2. System-wide (login window) accessibility keyboard (fallback)
     merge_plist(mount / 'Library/Preferences/com.apple.universalaccess.plist', KEYBOARD_PREFS)
 
     # 3. Login window: keep auto-login, never lock the session on wake
@@ -98,7 +146,17 @@ def patch_tree(mount):
         'askForPasswordDelay': 0,
     })
 
-    # 5. User-level prefs for the unixnu account
+    # 5. Simplified Chinese Pinyin + virtual HID keyboard layout
+    enable_pinyin(mount / 'Library/Preferences/com.apple.HIToolbox.plist')
+    kbdtype = mount / 'Library/Preferences/com.apple.keyboardtype.plist'
+    kbd_data = plistlib.loads(kbdtype.read_bytes()) if kbdtype.is_file() else {}
+    kbd_map = dict(kbd_data.get('keyboardtype') or {})
+    kbd_map['1-1575-0'] = 40
+    kbd_data['keyboardtype'] = kbd_map
+    kbdtype.write_bytes(plistlib.dumps(kbd_data, fmt=plistlib.FMT_BINARY))
+    log('virtual HID keyboard layout 1-1575-0 -> ANSI 40')
+
+    # 6. User-level prefs for the unixnu account
     home = mount / 'Users' / LAB_USER
     if home.is_dir():
         prefs = home / 'Library/Preferences'
@@ -112,8 +170,36 @@ def patch_tree(mount):
         merge_plist(prefs / 'com.apple.loginwindow.plist', {
             'showInputMenu': True,
         }, LAB_UID, USER_TEMPLATE_GID)
+        enable_pinyin(prefs / 'com.apple.HIToolbox.plist')
+        if root:
+            os.chown(prefs / 'com.apple.HIToolbox.plist', LAB_UID, USER_TEMPLATE_GID)
     else:
         log(f'warning: Users/{LAB_USER} is not in the seed; skipped user prefs')
+
+    # 7. Kernel-backed on-screen keyboard + rotation UI (PR #326)
+    if tablet_ui is not None:
+        app = tablet_ui / 'ShengTabletUI.app'
+        if not app.is_dir():
+            raise SystemExit(f'ShengTabletUI.app missing in {tablet_ui}')
+        install_tree(app, mount / 'Applications/ShengTabletUI.app', root)
+        install_file(tablet_ui / 'org.unixnu.sheng-tablet-ui.plist',
+                     mount / 'Library/LaunchAgents/org.unixnu.sheng-tablet-ui.plist', 0o644, root)
+        for probe in sorted((tablet_ui / 'bin').glob('*')):
+            install_file(probe, mount / 'usr/local/bin' / probe.name, 0o755, root)
+
+    # 8. Project updater (checks GitHub Release, honours system proxy)
+    if update_dir is not None:
+        install_file(update_dir / 'unixnu-update.py',
+                     mount / 'usr/local/bin/unixnu-update', 0o755, root)
+        install_file(update_dir / 'org.unixnu.update.plist',
+                     mount / 'Library/LaunchAgents/org.unixnu.update.plist', 0o644, root)
+        support = mount / 'Library/Application Support/UniXNU'
+        support.mkdir(parents=True, exist_ok=True)
+        (support / 'VERSION').write_text((version or 'unknown') + '\n')
+        if root:
+            os.chown(support, 0, 0)
+            os.chown(support / 'VERSION', 0, 0)
+        log(f'VERSION = {version or "unknown"}')
 
 
 def main():
@@ -121,7 +207,14 @@ def main():
         sys.exit(__doc__)
     core = Path(sys.argv[1]).resolve()
     seed = Path(sys.argv[2]).resolve()
-    inputs = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else seed.parent / 'inputs.json'
+    inputs = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 and not sys.argv[3].startswith('--') else seed.parent / 'inputs.json'
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--tablet-ui', help='directory produced by scripts/build-tablet-ui.py')
+    ap.add_argument('--update-dir', help='directory containing unixnu-update.py and its LaunchAgent plist')
+    ap.add_argument('--version', default='', help='project version string written to the Data seed')
+    opts = ap.parse_args(sys.argv[4:] if len(sys.argv) > 3 and not sys.argv[3].startswith('--') else sys.argv[3:])
+    tablet_ui = Path(opts.tablet_ui).resolve() if opts.tablet_ui else None
+    update_dir = Path(opts.update_dir).resolve() if opts.update_dir else None
     sys.path.insert(0, str(core / 'drivers/DarwinBoot/Test'))
     import packed_ramdisk
 
@@ -153,7 +246,8 @@ def main():
         try:
             if not (mount / 'Library').is_dir() or not (mount / 'Users').is_dir():
                 raise SystemExit('Data seed has no /Library or /Users; wrong image?')
-            patch_tree(mount)
+            patch_tree(mount, tablet_ui=tablet_ui, update_dir=update_dir,
+                       version=opts.version, root=root)
         finally:
             detached = subprocess.run(['hdiutil', 'detach', device], capture_output=True)
             if detached.returncode != 0:

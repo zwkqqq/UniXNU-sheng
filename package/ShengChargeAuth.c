@@ -2,7 +2,7 @@
 #include "ShengChargeAuth.h"
 #include <string.h>
 
-enum {Owner = 32778, Get = 0x50, Set = 0x51, VerifyDigest = 1, Authentic = 3, SlaveAuthentic = 0xa5,
+enum {Owner = 32778, Get = 0x50, Set = 0x51, VerifyDigest = 1, Authentic = 3, SlaveAuthentic = 0xa6,
       PdVerified = 0x18, FastchgMode = 0x2b, VdmState = 0x1a};
 enum {
     FgRetryMs = 200,
