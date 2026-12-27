@@ -92,6 +92,42 @@ def main() -> None:
         "  gEfiBlockIoProtocolGuid           ## SOMETIMES_CONSUMES ## SOMETIMES_PRODUCES\n"
         "  gEfiUfsDeviceConfigProtocolGuid   ## SOMETIMES_CONSUMES\n",
     )
+
+    # 6. Generate the four-option boot menu in unixnu.toml (core payload builder).
+    payload_py = CORE / "scripts/unixnu/payload.py"
+    if not payload_py.is_file():
+        raise SystemExit(f"patch-unixnu-bootmenu: missing {payload_py}")
+    replace_once(
+        payload_py,
+        'timeout = {spec.get("timeout", 3)}',
+        "timeout = 8",
+    )
+    replace_once(
+        payload_py,
+        """        f'[[entry]]\\nid = "xnu"\\ntitle = "{spec.get("title", "UniXNU")}"\\ntype = "xnu"\\npath = "Payloads/kernel.macho"\\n{initrd}'""",
+        """        f'[[entry]]\\nid = "xnu"\\ntitle = "1. macOS ({spec.get("title", "UniXNU")})"\\ntype = "xnu"\\npath = "Payloads/kernel.macho"\\n{initrd}'""",
+    )
+    replace_once(
+        payload_py,
+        """        config += (f'[[entry]]\\nid = "install"\\ntitle = {json.dumps(install.get("title", "Install and boot"))}\\n'""",
+        """        config += (f'[[entry]]\\nid = "install"\\nenabled = false\\ntitle = {json.dumps(install.get("title", "Install and boot"))}\\n'""",
+    )
+    replace_once(
+        payload_py,
+        """    # A loaded configuration replaces the built-in menu (UniXNULib Config.c) and with it that menu's Restart and Power off.
+    config += ('[[entry]]\\nid = "reset"\\ntitle = "Restart"\\ntype = "action"\\naction = "reset"\\n'
+               '[[entry]]\\nid = "shutdown"\\ntitle = "Power off"\\ntype = "action"\\naction = "shutdown"\\n')
+    if spec.get('tools'):
+        config += ('[[entry]]\\nid = "tools"\\ntitle = "Tools"\\ntype = "action"\\naction = "tools"\\n')
+""",
+        """    # Sheng four-option boot menu: macOS / HyperOS / Recovery / Fastboot.
+    config += ('[[entry]]\\nid = "hyperos"\\ntitle = "2. HyperOS (switch to A slot)"\\n'
+               'type = "action"\\naction = "hyperos"\\n'
+               'confirm = "Switch active slot to A and reboot into HyperOS?"\\n'
+               '[[entry]]\\nid = "recovery"\\ntitle = "3. Recovery"\\ntype = "action"\\naction = "recovery"\\n'
+               '[[entry]]\\nid = "fastboot"\\ntitle = "4. Fastboot"\\ntype = "action"\\naction = "fastboot"\\n')
+""",
+    )
     print("patch-unixnu-bootmenu: OK")
 
 
