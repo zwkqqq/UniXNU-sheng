@@ -577,8 +577,8 @@ jobs:
           (rel / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
           print(json.dumps(manifest, indent=2))
           PY
-          cp "repo/tools/update/刷入UniXNU更新.bat" release/
-          cp "repo/tools/update/切回UniXNU启动菜单.bat" release/
+          cp "repo/tools/update/flash-unixnu-update.bat" release/
+          cp "repo/tools/update/switch-to-unixnu-menu.bat" release/
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
