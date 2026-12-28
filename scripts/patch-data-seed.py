@@ -60,6 +60,77 @@ PINYIN_SOURCE = {
     'KeyboardLayoutIdentifier': -1,
     'InputSourceID': 'com.apple.inputmethod.SCIM.ITABC',
 }
+# Every boot: force Asia/Shanghai + Accessibility Keyboard on, and leave a readable
+# diagnostic report on the desktop so the table has visible evidence either way.
+AUTOFIX_SCRIPT = r'''#!/bin/sh
+# unixnu-autofix: keep Asia/Shanghai time zone + Accessibility Keyboard enabled.
+# Runs as root from /Library/LaunchDaemons/org.unixnu.autofix.plist on every boot.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin
+LOG=/Library/Logs/unixnu-autofix.log
+OUT=/Users/unixnu/Desktop/unixnu-autofix.txt
+{
+  echo "== unixnu-autofix $(date) =="
+  /usr/sbin/systemsetup -settimezone Asia/Shanghai 2>&1 || true
+  /bin/ln -sfn /var/db/timezone/localtime /private/etc/localtime 2>&1 || true
+  /bin/ln -sfn /usr/share/zoneinfo/Asia/Shanghai /private/var/db/timezone/localtime 2>&1 || true
+  /bin/ln -sfn /usr/share/zoneinfo /private/var/db/timezone/zoneinfo 2>&1 || true
+  /usr/bin/defaults write /Library/Preferences/.GlobalPreferences AppleTimeZone -string Asia/Shanghai 2>&1 || true
+  /usr/bin/defaults write /Library/Preferences/com.apple.timezone.auto Active -bool NO 2>&1 || true
+  /bin/mkdir -p /var/db/timed 2>&1 || true
+  /usr/bin/defaults write /var/db/timed/com.apple.timed TMAutomaticTimeZoneEnabled -bool NO 2>&1 || true
+  /usr/bin/defaults write /var/db/timed/com.apple.timed TMTimeZone -string Asia/Shanghai 2>&1 || true
+
+  /usr/bin/defaults write /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff -bool YES 2>&1 || true
+  UID_U=$(/usr/bin/id -u unixnu 2>/dev/null || echo 501)
+  HOME_U=/Users/unixnu
+  /bin/mkdir -p "$HOME_U/Library/Preferences" 2>&1 || true
+  /usr/bin/defaults write "$HOME_U/Library/Preferences/.GlobalPreferences" AppleTimeZone -string Asia/Shanghai 2>&1 || true
+  /usr/bin/defaults write "$HOME_U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff -bool YES 2>&1 || true
+  /usr/sbin/chown -R unixnu:staff "$HOME_U/Library/Preferences" 2>&1 || true
+
+  /usr/bin/killall cfprefsd 2>/dev/null || true
+  /bin/launchctl asuser "$UID_U" /usr/bin/killall -u unixnu cfprefsd 2>/dev/null || true
+
+  echo "-- state after fix --"
+  /bin/date 2>&1
+  /usr/sbin/systemsetup -gettimezone 2>&1 || true
+  /bin/ls -l /etc/localtime /private/var/db/timezone/localtime /private/var/db/timezone/zoneinfo 2>&1 || true
+  /usr/bin/defaults read /Library/Preferences/.GlobalPreferences AppleTimeZone 2>&1 || true
+  /usr/bin/defaults read /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff 2>&1 || true
+  /usr/bin/defaults read "$HOME_U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff 2>&1 || true
+  echo "-- ShengTabletUI --"
+  /bin/ls -l /Applications/ShengTabletUI.app/Contents/MacOS/ShengTabletUI 2>&1 || true
+  /usr/bin/pgrep -lf ShengTabletUI 2>&1 || true
+  /bin/launchctl print "gui/$UID_U/org.unixnu.sheng-tablet-ui" 2>&1 | /usr/bin/head -n 30 || true
+  /usr/bin/tail -n 20 /tmp/sheng-tablet-ui.log 2>&1 || true
+} >> "$LOG" 2>&1
+/bin/cp -f "$LOG" "$OUT" 2>/dev/null || true
+/usr/sbin/chown unixnu:staff "$OUT" 2>/dev/null || true
+/bin/chmod 644 "$OUT" 2>/dev/null || true
+exit 0
+'''
+AUTOFIX_DAEMON = '''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.unixnu.autofix</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>/usr/local/bin/unixnu-autofix</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>/Library/Logs/unixnu-autofix.out</string>
+	<key>StandardErrorPath</key>
+	<string>/Library/Logs/unixnu-autofix.err</string>
+</dict>
+</plist>
+'''
 
 
 def log(msg):
@@ -129,6 +200,15 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
     # 1. Time zone -> Asia/Shanghai (UTC+8)
     replace_symlink(mount / 'private/etc/localtime', '/var/db/timezone/localtime')
     replace_symlink(mount / 'private/var/db/timezone/localtime', ZONEINFO_PATH)
+    replace_symlink(mount / 'private/var/db/timezone/zoneinfo', '/usr/share/zoneinfo')
+    merge_plist(mount / 'Library/Preferences/.GlobalPreferences.plist',
+                {'AppleTimeZone': TIMEZONE}, 0, 0)
+    merge_plist(mount / 'Library/Preferences/com.apple.timezone.auto.plist',
+                {'Active': False}, 0, 0)
+    merge_plist(mount / 'private/var/db/timed/com.apple.timed.plist', {
+        'TMAutomaticTimeZoneEnabled': False,
+        'TMTimeZone': TIMEZONE,
+    }, 0, 0)
 
     # 2. System-wide (login window) accessibility keyboard (fallback)
     merge_plist(mount / 'Library/Preferences/com.apple.universalaccess.plist', KEYBOARD_PREFS)
@@ -156,10 +236,30 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
     kbdtype.write_bytes(plistlib.dumps(kbd_data, fmt=plistlib.FMT_BINARY))
     log('virtual HID keyboard layout 1-1575-0 -> ANSI 40')
 
+    # 5b. Boot-time fixer: re-assert time zone + Accessibility Keyboard every boot
+    #     and copy a diagnostic report to the desktop.
+    fix = mount / 'usr/local/bin/unixnu-autofix'
+    fix.parent.mkdir(parents=True, exist_ok=True)
+    fix.write_text(AUTOFIX_SCRIPT)
+    os.chmod(fix, 0o755)
+    if root:
+        os.chown(fix, 0, 0)
+    log('installed /usr/local/bin/unixnu-autofix')
+    daemon = mount / 'Library/LaunchDaemons/org.unixnu.autofix.plist'
+    daemon.parent.mkdir(parents=True, exist_ok=True)
+    daemon.write_text(AUTOFIX_DAEMON)
+    os.chmod(daemon, 0o644)
+    if root:
+        os.chown(daemon, 0, 0)
+    log('installed /Library/LaunchDaemons/org.unixnu.autofix.plist')
+
     # 6. User-level prefs for the unixnu account
     home = mount / 'Users' / LAB_USER
     if home.is_dir():
         prefs = home / 'Library/Preferences'
+        merge_plist(prefs / '.GlobalPreferences.plist',
+                    {'AppleTimeZone': TIMEZONE},
+                    LAB_UID, USER_TEMPLATE_GID)
         merge_plist(prefs / 'com.apple.universalaccess.plist', KEYBOARD_PREFS,
                     LAB_UID, USER_TEMPLATE_GID)
         merge_plist(prefs / 'com.apple.screensaver.plist', {
