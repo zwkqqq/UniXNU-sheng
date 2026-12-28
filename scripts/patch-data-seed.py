@@ -93,7 +93,8 @@ echo "-- boot state --" >> "$LOG" 2>&1
 /usr/sbin/systemsetup -gettimezone >> "$LOG" 2>&1
 exit 0
 '''
-POSTLOGIN_SCRIPT = r'''# unixnu-postlogin: user-session fix + diagnostics (runs as unixnu at login, via the
+POSTLOGIN_SCRIPT = r'''#!/bin/sh
+# unixnu-postlogin: user-session fix + diagnostics (runs as unixnu at login, via the
 # org.unixnu.update / org.unixnu.postlogin LaunchAgent). Never blocks; always writes a report.
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/usr/sbin
 U=/Users/unixnu
@@ -109,6 +110,11 @@ echo "===== unixnu-postlogin $(date) uid=$(id -u) pid=$$ ====="
 defaults write com.apple.universalaccess virtualKeyboardOnOff -bool false 2>&1
 defaults write com.apple.TextInputMenu visible -bool true 2>&1
 defaults write .GlobalPreferences AppleTimeZone -string Asia/Shanghai 2>&1
+# ShengTabletUI preferences: small edge capsule + double tap, no permanent keyboard
+defaults write org.unixnu.sheng-tablet-ui KbdShowEdgeCapsule -bool true 2>&1
+defaults write org.unixnu.sheng-tablet-ui KbdDoubleTapToShowEnabled -bool true 2>&1
+defaults write org.unixnu.sheng-tablet-ui KbdSilenceOnExternalKeyboard -bool true 2>&1
+defaults write org.unixnu.sheng-tablet-ui KbdAutoPopupEnabled -bool false 2>&1
 sleep 1
 killall cfprefsd 2>/dev/null
 sleep 1
@@ -129,6 +135,8 @@ pgrep -lf ShengTabletUI 2>&1
 open -a /Applications/ShengTabletUI.app 2>&1
 sleep 3
 pgrep -lf ShengTabletUI 2>&1
+echo "-- launch agent plists present --"
+ls -la /Library/LaunchAgents/org.unixnu.sheng-tablet-ui.plist /Library/LaunchAgents/org.unixnu.update.plist 2>&1
 echo "-- app bundle --"
 ls -la /Applications/ShengTabletUI.app/Contents/MacOS/ 2>&1
 ls -la /Applications/ShengTabletUI.app/Contents/ 2>&1
