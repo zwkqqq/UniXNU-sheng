@@ -244,7 +244,7 @@ jobs:
           seed = sys.argv[1].lower()
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write('seed=' + seed + '\n')
-              out.write('key=data-seed-v4-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
+              out.write('key=data-seed-v5-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
           PY
           if [ -n "$INPUT_DATA_GIB" ]; then
             echo "UNIXNU_DATA_GIB=$INPUT_DATA_GIB" >> "$GITHUB_ENV"
