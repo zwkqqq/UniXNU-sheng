@@ -105,7 +105,15 @@ mkdir -p "$U/Library/Logs"
 mkdir "$LOCK" 2>/dev/null || { sleep 8; mkdir "$LOCK" 2>/dev/null || exit 0; }
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 {
-echo "===== unixnu-postlogin $(date) uid=$(id -u) pid=$$ ====="
+echo "===== unixnu-postlogin $(date) uid=$(id -u) pid=$$ args=$* ====="
+# Called with --notify from ShengTabletUI's "检查项目更新…" menu: report the
+# published version as a notification, then continue with the session fix.
+if [ "$1" = "--notify" ]; then
+  M=$(curl -fsSL --connect-timeout 8 https://github.com/zwkqqq/UniXNU-sheng/releases/latest/download/manifest.txt 2>/dev/null | grep '^version=' | head -1)
+  CUR=$(cat "/Library/Application Support/UniXNU/VERSION" 2>/dev/null)
+  echo "update check: manifest=${M:-unavailable} local=${CUR:-unknown}"
+  osascript -e "display notification \"已安装 ${CUR:-unknown}，线上 ${M:-无法连接}\" with title \"UniXNU 更新检查\"" 2>/dev/null
+fi
 # 1) user-level prefs: no persistent keyboard; input menu offers on-demand keyboard
 defaults write com.apple.universalaccess virtualKeyboardOnOff -bool false 2>&1
 defaults write com.apple.TextInputMenu visible -bool true 2>&1
