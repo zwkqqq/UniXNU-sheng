@@ -9,7 +9,10 @@ Changes written into the seed's /System/Volumes/Data template tree:
   * Time zone: /etc/localtime -> /var/db/timezone/localtime ->
     /usr/share/zoneinfo/Asia/Shanghai (Asia/Shanghai, UTC+8)
   * Accessibility Keyboard (com.apple.universalaccess virtualKeyboardOnOff)
-    enabled both system-wide (login window) and for the unixnu user
+    DISABLED by default (on-demand only); Input menu enabled in the menu bar
+  * Per-login fixer/diagnostics (unixnu-postlogin): re-assert timezone +
+    keyboard prefs as the user, bring ShengTabletUI up, write diagnostics to
+    ~/Desktop/unixnu-autofix.txt
   * Login window: keep auto-login (unixnu) and never lock on wake
     (autoLoginUserScreenLocked=false, showInputMenu=true)
   * Screensaver / display sleep: never ask for a password
@@ -50,7 +53,7 @@ LAB_USER = 'unixnu'
 LAB_UID = 501
 
 KEYBOARD_PREFS = {
-    'virtualKeyboardOnOff': True,
+    'virtualKeyboardOnOff': False,
     'virtualKeyboardMouseOption': 0,
     'virtualKeyboardHideUITransparencyLevel': 1.0,
     'dwellHideUIEnabled': False,
@@ -63,51 +66,118 @@ PINYIN_SOURCE = {
 # Every boot: force Asia/Shanghai + Accessibility Keyboard on, and leave a readable
 # diagnostic report on the desktop so the table has visible evidence either way.
 AUTOFIX_SCRIPT = r'''#!/bin/sh
-# unixnu-autofix: keep Asia/Shanghai time zone + Accessibility Keyboard enabled.
-# Runs as root from /Library/LaunchDaemons/org.unixnu.autofix.plist on every boot.
+# unixnu-autofix v2: boot-time timezone; keep system Accessibility Keyboard OFF, Input menu ON.
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin
 LOG=/Library/Logs/unixnu-autofix.log
-OUT=/Users/unixnu/Desktop/unixnu-autofix.txt
-{
-  echo "== unixnu-autofix $(date) =="
-  /usr/sbin/systemsetup -settimezone Asia/Shanghai 2>&1 || true
-  /bin/ln -sfn /var/db/timezone/localtime /private/etc/localtime 2>&1 || true
-  /bin/ln -sfn /usr/share/zoneinfo/Asia/Shanghai /private/var/db/timezone/localtime 2>&1 || true
-  /bin/ln -sfn /usr/share/zoneinfo /private/var/db/timezone/zoneinfo 2>&1 || true
-  /usr/bin/defaults write /Library/Preferences/.GlobalPreferences AppleTimeZone -string Asia/Shanghai 2>&1 || true
-  /usr/bin/defaults write /Library/Preferences/com.apple.timezone.auto Active -bool NO 2>&1 || true
-  /bin/mkdir -p /var/db/timed 2>&1 || true
-  /usr/bin/defaults write /var/db/timed/com.apple.timed TMAutomaticTimeZoneEnabled -bool NO 2>&1 || true
-  /usr/bin/defaults write /var/db/timed/com.apple.timed TMTimeZone -string Asia/Shanghai 2>&1 || true
-
-  /usr/bin/defaults write /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff -bool YES 2>&1 || true
-  UID_U=$(/usr/bin/id -u unixnu 2>/dev/null || echo 501)
-  HOME_U=/Users/unixnu
-  /bin/mkdir -p "$HOME_U/Library/Preferences" 2>&1 || true
-  /usr/bin/defaults write "$HOME_U/Library/Preferences/.GlobalPreferences" AppleTimeZone -string Asia/Shanghai 2>&1 || true
-  /usr/bin/defaults write "$HOME_U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff -bool YES 2>&1 || true
-  /usr/sbin/chown -R unixnu:staff "$HOME_U/Library/Preferences" 2>&1 || true
-
-  /usr/bin/killall cfprefsd 2>/dev/null || true
-  /bin/launchctl asuser "$UID_U" /usr/bin/killall -u unixnu cfprefsd 2>/dev/null || true
-
-  echo "-- state after fix --"
-  /bin/date 2>&1
-  /usr/sbin/systemsetup -gettimezone 2>&1 || true
-  /bin/ls -l /etc/localtime /private/var/db/timezone/localtime /private/var/db/timezone/zoneinfo 2>&1 || true
-  /usr/bin/defaults read /Library/Preferences/.GlobalPreferences AppleTimeZone 2>&1 || true
-  /usr/bin/defaults read /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff 2>&1 || true
-  /usr/bin/defaults read "$HOME_U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff 2>&1 || true
-  echo "-- ShengTabletUI --"
-  /bin/ls -l /Applications/ShengTabletUI.app/Contents/MacOS/ShengTabletUI 2>&1 || true
-  /usr/bin/pgrep -lf ShengTabletUI 2>&1 || true
-  /bin/launchctl print "gui/$UID_U/org.unixnu.sheng-tablet-ui" 2>&1 | /usr/bin/head -n 30 || true
-  /usr/bin/tail -n 20 /tmp/sheng-tablet-ui.log 2>&1 || true
-} >> "$LOG" 2>&1
-/bin/cp -f "$LOG" "$OUT" 2>/dev/null || true
-/usr/sbin/chown unixnu:staff "$OUT" 2>/dev/null || true
-/bin/chmod 644 "$OUT" 2>/dev/null || true
+U=/Users/unixnu
+echo "== unixnu-autofix boot $(date) ==" >> "$LOG" 2>&1
+/usr/sbin/systemsetup -settimezone Asia/Shanghai >> "$LOG" 2>&1
+/usr/sbin/systemsetup -setusingnetworktime off >> "$LOG" 2>&1
+/bin/ln -sfn /usr/share/zoneinfo/Asia/Shanghai /private/var/db/timezone/localtime
+/bin/ln -sfn /usr/share/zoneinfo /private/var/db/timezone/zoneinfo
+/bin/ln -sfn /var/db/timezone/localtime /private/etc/localtime
+/usr/bin/defaults write /Library/Preferences/.GlobalPreferences AppleTimeZone -string Asia/Shanghai
+/usr/bin/defaults write /Library/Preferences/com.apple.timezone.auto Active -bool false
+/usr/bin/defaults write /var/db/timed/com.apple.timed TMAutomaticTimeZoneEnabled -bool false
+/usr/bin/defaults write /var/db/timed/com.apple.timed TMTimeZone -string Asia/Shanghai
+/usr/bin/defaults write /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff -bool false
+/usr/bin/defaults write /Library/Preferences/com.apple.TextInputMenu visible -bool true
+mkdir -p "$U/Library/Preferences" "$U/Library/Logs"
+/usr/bin/defaults write "$U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff -bool false
+/usr/bin/defaults write "$U/Library/Preferences/com.apple.TextInputMenu" visible -bool true
+/usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleTimeZone -string Asia/Shanghai
+chown -R unixnu:staff "$U/Library/Preferences" "$U/Library/Logs"
+/usr/bin/killall cfprefsd 2>/dev/null
+echo "-- boot state --" >> "$LOG" 2>&1
+/bin/date >> "$LOG" 2>&1
+/usr/sbin/systemsetup -gettimezone >> "$LOG" 2>&1
 exit 0
+'''
+POSTLOGIN_SCRIPT = r'''# unixnu-postlogin: user-session fix + diagnostics (runs as unixnu at login, via the
+# org.unixnu.update / org.unixnu.postlogin LaunchAgent). Never blocks; always writes a report.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/usr/sbin
+U=/Users/unixnu
+LOG="$U/Library/Logs/unixnu-postlogin.log"
+OUT="$U/Desktop/unixnu-autofix.txt"
+LOCK=/tmp/unixnu-postlogin.lock
+mkdir -p "$U/Library/Logs"
+mkdir "$LOCK" 2>/dev/null || { sleep 8; mkdir "$LOCK" 2>/dev/null || exit 0; }
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+{
+echo "===== unixnu-postlogin $(date) uid=$(id -u) pid=$$ ====="
+# 1) user-level prefs: no persistent keyboard; input menu offers on-demand keyboard
+defaults write com.apple.universalaccess virtualKeyboardOnOff -bool false 2>&1
+defaults write com.apple.TextInputMenu visible -bool true 2>&1
+defaults write .GlobalPreferences AppleTimeZone -string Asia/Shanghai 2>&1
+sleep 1
+killall cfprefsd 2>/dev/null
+sleep 1
+killall AssistiveControl 2>/dev/null
+echo "-- prefs/timezone --"
+date 2>&1
+/usr/sbin/systemsetup -gettimezone 2>&1
+ls -l /etc/localtime /private/var/db/timezone/localtime 2>&1
+defaults read com.apple.universalaccess virtualKeyboardOnOff 2>&1
+defaults read com.apple.TextInputMenu visible 2>&1
+defaults read .GlobalPreferences AppleTimeZone 2>&1
+# 2) bring ShengTabletUI up and inspect it
+echo "-- launch ShengTabletUI --"
+launchctl list 2>&1 | grep -i unixnu
+launchctl kickstart -k "gui/$(id -u)/org.unixnu.sheng-tablet-ui" 2>&1
+sleep 3
+pgrep -lf ShengTabletUI 2>&1
+open -a /Applications/ShengTabletUI.app 2>&1
+sleep 3
+pgrep -lf ShengTabletUI 2>&1
+echo "-- app bundle --"
+ls -la /Applications/ShengTabletUI.app/Contents/MacOS/ 2>&1
+ls -la /Applications/ShengTabletUI.app/Contents/ 2>&1
+codesign -dv --verbose=2 /Applications/ShengTabletUI.app 2>&1
+spctl -a -vv /Applications/ShengTabletUI.app 2>&1
+echo "-- tablet ui log --"
+ls -la "$U/Library/Logs/ShengTabletUI.log" /tmp/sheng-tablet-ui.log /tmp/sheng-tablet-ui.err 2>&1
+tail -n 40 "$U/Library/Logs/ShengTabletUI.log" 2>&1
+echo "-- launchctl print --"
+launchctl print "gui/$(id -u)/org.unixnu.sheng-tablet-ui" 2>&1 | head -n 45
+echo "-- launchctl print system postlogin --"
+launchctl print "system/org.unixnu.autofix" 2>&1 | head -n 12
+echo "-- crash reports --"
+ls -lat "$U/Library/Logs/DiagnosticReports" 2>&1 | head -n 12
+ls -lat /Library/Logs/DiagnosticReports 2>&1 | head -n 12
+for f in "$U/Library/Logs/DiagnosticReports"/ShengTabletUI* /Library/Logs/DiagnosticReports/ShengTabletUI*; do
+  if [ -f "$f" ]; then echo "== $f"; head -n 45 "$f"; fi
+done
+echo "-- system log --"
+log show --last 3m --style compact --predicate 'process == "ShengTabletUI" OR eventMessage CONTAINS "ShengTabletUI" OR (process == "launchd" AND eventMessage CONTAINS "org.unixnu")' 2>&1 | tail -n 70
+echo "-- hid --"
+ioreg -l -w0 2>&1 | grep -i -E "ShengVkbd|ShengHid|ShengAls" | head -n 8
+echo "===== done $(date) ====="
+} >> "$LOG" 2>&1
+cp -f "$LOG" "$OUT" 2>/dev/null
+chmod 644 "$OUT" 2>/dev/null
+exit 0
+'''
+POSTLOGIN_PLIST = '''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>org.unixnu.postlogin</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>/usr/local/bin/unixnu-postlogin</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>LimitLoadToSessionType</key>
+	<array>
+		<string>Aqua</string>
+	</array>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>
 '''
 AUTOFIX_DAEMON = '''<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -210,8 +280,9 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
         'TMTimeZone': TIMEZONE,
     }, 0, 0)
 
-    # 2. System-wide (login window) accessibility keyboard (fallback)
+    # 2. Accessibility keyboard OFF by default (on-demand only) + Input menu in the menu bar
     merge_plist(mount / 'Library/Preferences/com.apple.universalaccess.plist', KEYBOARD_PREFS)
+    merge_plist(mount / 'Library/Preferences/com.apple.TextInputMenu.plist', {'visible': True})
 
     # 3. Login window: keep auto-login, never lock the session on wake
     merge_plist(mount / 'Library/Preferences/com.apple.loginwindow.plist', {
@@ -252,6 +323,16 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
     if root:
         os.chown(daemon, 0, 0)
     log('installed /Library/LaunchDaemons/org.unixnu.autofix.plist')
+    post = mount / 'usr/local/bin/unixnu-postlogin'
+    post.write_text(POSTLOGIN_SCRIPT)
+    os.chmod(post, 0o755)
+    post_plist = mount / 'Library/LaunchAgents/org.unixnu.postlogin.plist'
+    post_plist.write_text(POSTLOGIN_PLIST)
+    os.chmod(post_plist, 0o644)
+    if root:
+        os.chown(post, 0, 0)
+        os.chown(post_plist, 0, 0)
+    log('installed /usr/local/bin/unixnu-postlogin + org.unixnu.postlogin.plist')
 
     # 6. User-level prefs for the unixnu account
     home = mount / 'Users' / LAB_USER
@@ -261,6 +342,8 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
                     {'AppleTimeZone': TIMEZONE},
                     LAB_UID, USER_TEMPLATE_GID)
         merge_plist(prefs / 'com.apple.universalaccess.plist', KEYBOARD_PREFS,
+                    LAB_UID, USER_TEMPLATE_GID)
+        merge_plist(prefs / 'com.apple.TextInputMenu.plist', {'visible': True},
                     LAB_UID, USER_TEMPLATE_GID)
         merge_plist(prefs / 'com.apple.screensaver.plist', {
             'askForPassword': 0,
