@@ -69,48 +69,207 @@ PINYIN_SOURCE = {
 }
 # Every boot: force Asia/Shanghai + Accessibility Keyboard on, and leave a readable
 # diagnostic report on the desktop so the table has visible evidence either way.
-AUTOFIX_SCRIPT = r'''#!/bin/sh
-# unixnu-autofix v2: boot-time timezone; keep system Accessibility Keyboard OFF, Input menu ON.
+AUTOFIX_SCRIPT = r'''
+#!/bin/sh
 PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin
 LOG=/Library/Logs/unixnu-autofix.log
 U=/Users/unixnu
-echo "== unixnu-autofix boot $(date) ==" >> "$LOG" 2>&1
-/usr/sbin/systemsetup -settimezone Asia/Shanghai >> "$LOG" 2>&1
-/usr/sbin/systemsetup -setusingnetworktime off >> "$LOG" 2>&1
-/bin/ln -sfn /usr/share/zoneinfo/Asia/Shanghai /private/var/db/timezone/localtime
-/bin/ln -sfn /usr/share/zoneinfo /private/var/db/timezone/zoneinfo
-/bin/ln -sfn /var/db/timezone/localtime /private/etc/localtime
-/usr/bin/defaults write /Library/Preferences/.GlobalPreferences AppleTimeZone -string Asia/Shanghai
-/usr/bin/defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array zh-CN
-/usr/bin/defaults write /Library/Preferences/.GlobalPreferences AppleLocale -string zh_CN
-/usr/sbin/spctl --master-disable 2>/dev/null
-/usr/bin/defaults write /Library/Preferences/com.apple.timezone.auto Active -bool false
-/usr/bin/defaults write /var/db/timed/com.apple.timed TMAutomaticTimeZoneEnabled -bool false
-/usr/bin/defaults write /var/db/timed/com.apple.timed TMTimeZone -string Asia/Shanghai
-/usr/bin/defaults write /Library/Preferences/com.apple.TextInputMenu visible -bool true
-echo "-- launchd bootstrap --" >> "$LOG" 2>&1
-for UID_X in 501 0; do
+echo "== unixnu-autofix $(date) ==" >> "$LOG" 2>&1
+# First boot only: apply the whole validated one-shot repair set.
+[ -f /var/db/.unixnu-bootfix-done ] || /bin/sh /usr/local/bin/unixnu-bootfix
+# Write a preference ONLY when it drifted. Redundant "defaults write" calls post
+# distributed notifications (AppleTimeZone -> timeZoneDidChange -> loginwindow
+# Scheduler resetTimerAndRelaunch) that keep re-arming the lock screen every 60s.
+# This is the real remaining trigger: the old autofix rewrote ~15 keys per minute.
+REPAIRED=0
+dw() { # domain key match-pattern type value
+  F="$1"; K="$2"; P="$3"; T="$4"; V="$5"
+  if /usr/bin/defaults read "$F" "$K" 2>/dev/null | grep -q "$P"; then
+    return 0
+  fi
+  /usr/bin/defaults write "$F" "$K" "$T" "$V" >>"$LOG" 2>&1
+  echo "default-repair $F $K" >> "$LOG" 2>&1
+  REPAIRED=1
+}
+# Do NOT call -settimezone every 60s: it posts timeZoneDidChange + systemClockDidChange,
+# loginwindow's Scheduler then does resetTimerAndRelaunch and re-arms the lock screen.
+# That is why the lock screen came back shortly after every unlock.
+if [ "$(/usr/bin/readlink /private/etc/localtime 2>/dev/null)" != "/usr/share/zoneinfo/Asia/Shanghai" ]; then
+  /usr/sbin/systemsetup -settimezone Asia/Shanghai >> "$LOG" 2>&1
+  /usr/sbin/systemsetup -setusingnetworktime off >> "$LOG" 2>&1
+  echo "timezone-repair-done" >> "$LOG" 2>&1
+fi
+[ "$(/usr/bin/readlink /private/etc/localtime 2>/dev/null)" = "/usr/share/zoneinfo/Asia/Shanghai" ] || /bin/ln -sfn /usr/share/zoneinfo/Asia/Shanghai /private/etc/localtime >> "$LOG" 2>&1
+dw /Library/Preferences/.GlobalPreferences AppleTimeZone Asia/Shanghai -string Asia/Shanghai
+dw /Library/Preferences/.GlobalPreferences AppleLanguages zh-CN -array zh-CN
+dw /Library/Preferences/.GlobalPreferences AppleLocale zh_CN -string zh_CN
+dw /Library/Preferences/com.apple.timezone.auto Active '^0$' -bool false
+# NEVER touch /var/db/timed/com.apple.timed here. timed (still running under SIP)
+# rewrites TMAutomaticTimeZoneEnabled/TMTimeZone every minute; fighting it back
+# creates one distributed timezone-change notification per minute -> loginwindow
+# Scheduler resetTimerAndRelaunch -> lock screen re-arms. Let timed own its file.
+dw /Library/Preferences/com.apple.TextInputMenu visible '^1$' -bool true
+/usr/sbin/spctl --status 2>/dev/null | grep -q disabled || /usr/sbin/spctl --master-disable 2>/dev/null
+# Re-assert the real (ByHost) screen-lock prefs ONLY if they drifted back.
+# Writing them unconditionally every minute also emits preference-change notifications.
+for K in idleTime askForPassword askForPasswordDelay; do
+  V=$(/usr/bin/sudo -u unixnu /usr/bin/defaults -currentHost read com.apple.screensaver "$K" 2>/dev/null)
+  if [ "$V" != "0" ]; then
+    /usr/bin/sudo -u unixnu /usr/bin/defaults -currentHost write com.apple.screensaver "$K" -int 0 >>"$LOG" 2>&1
+    echo "byhost-repair $K" >> "$LOG" 2>&1
+  fi
+done
+# Keep timed disabled so NTP wallclock adjustments cannot re-arm the lock screen
+/bin/launchctl disable system/com.apple.timed >>"$LOG" 2>&1
+# NOTE: launchctl setenv TZ is refused by SIP (150) on this port; do not retry.
+for UID_X in 501; do
   /bin/launchctl enable "gui/$UID_X/org.unixnu.sheng-tablet-ui" 2>>"$LOG"
   if ! /bin/launchctl print "gui/$UID_X/org.unixnu.sheng-tablet-ui" >/dev/null 2>&1; then
     /bin/launchctl bootstrap "gui/$UID_X" /Library/LaunchAgents/org.unixnu.sheng-tablet-ui.plist 2>>"$LOG"
   fi
 done
 CONSOLE=$(/usr/bin/stat -f %Su /dev/console 2>/dev/null || echo root)
-# Never clobber the temporary LoginWindow Accessibility Keyboard while the
-# LoginWindow (root) session is active; the Aqua instance turns it back off.
 if [ "$CONSOLE" != "root" ]; then
-  /usr/bin/defaults write /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff -bool false
   mkdir -p "$U/Library/Preferences" "$U/Library/Logs"
-  /usr/bin/defaults write "$U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff -bool false
-  /usr/bin/defaults write "$U/Library/Preferences/com.apple.TextInputMenu" visible -bool true
-  /usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleTimeZone -string Asia/Shanghai
-  /usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleLanguages -array zh-CN
-  /usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleLocale -string zh_CN
-  chown -R unixnu:staff "$U/Library/Preferences" "$U/Library/Logs"
+  dw /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff '^0$' -bool false
+  dw "$U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff '^0$' -bool false
+  dw "$U/Library/Preferences/com.apple.TextInputMenu" visible '^1$' -bool true
+  if ! /usr/bin/defaults read "$U/Library/Preferences/com.apple.HIToolbox" AppleEnabledInputSources 2>/dev/null | grep -q "SCIM.ITABC"; then
+    /usr/bin/defaults write "$U/Library/Preferences/com.apple.HIToolbox" AppleEnabledInputSources -array \
+      '{ InputSourceKind = "Keyboard Input Method"; InputSourceID = "com.apple.inputmethod.SCIM.ITABC"; KeyboardLayoutIdentifier = -1; }' \
+      '{ InputSourceKind = "Keyboard Layout"; KeyboardLayoutID = 252; KeyboardLayoutName = ABC; }' >>"$LOG" 2>&1
+    echo "default-repair HIToolbox enabled sources" >> "$LOG" 2>&1
+    REPAIRED=1
+  fi
+  if ! /usr/bin/defaults read "$U/Library/Preferences/com.apple.HIToolbox" AppleSelectedInputSources 2>/dev/null | grep -q "SCIM.ITABC"; then
+    /usr/bin/defaults write "$U/Library/Preferences/com.apple.HIToolbox" AppleSelectedInputSources -array \
+      '{ InputSourceKind = "Keyboard Input Method"; InputSourceID = "com.apple.inputmethod.SCIM.ITABC"; KeyboardLayoutIdentifier = -1; }' >>"$LOG" 2>&1
+    echo "default-repair HIToolbox selected source" >> "$LOG" 2>&1
+    REPAIRED=1
+  fi
+  dw "$U/Library/Preferences/.GlobalPreferences" AppleTimeZone Asia/Shanghai -string Asia/Shanghai
+  dw "$U/Library/Preferences/.GlobalPreferences" AppleLanguages zh-CN -array zh-CN
+  dw "$U/Library/Preferences/.GlobalPreferences" AppleLocale zh_CN -string zh_CN
+  if [ "$REPAIRED" = 1 ]; then
+    chown -R unixnu:staff "$U/Library/Preferences" "$U/Library/Logs"
+  fi
 fi
-echo "-- boot state --" >> "$LOG" 2>&1
+echo "default-repairs-this-run=$REPAIRED" >> "$LOG" 2>&1
+# One-shot attempt to repair the sealed-volume timezone link. SIP normally
+# refuses it (150); try only once so we never post repeated notifications.
+if [ ! -f /var/db/.unixnu-tz-repair-tried ]; then
+  if [ "$(/usr/bin/readlink /private/var/db/timezone/localtime 2>/dev/null)" != "/var/db/timezone/zoneinfo/Asia/Shanghai" ]; then
+    /bin/ln -sfn /var/db/timezone/zoneinfo/Asia/Shanghai /private/var/db/timezone/localtime >> "$LOG" 2>&1
+    echo "tz-sealed-repair-attempted" >> "$LOG" 2>&1
+  fi
+  /usr/bin/touch /var/db/.unixnu-tz-repair-tried
+fi
 /bin/date >> "$LOG" 2>&1
 /usr/sbin/systemsetup -gettimezone >> "$LOG" 2>&1
+exit 0
+'''
+BOOTFIX_SCRIPT = r'''
+#!/bin/sh
+# unixnu-bootfix: the exact one-shot repair set validated by the local fix.sh
+# on the device. Baked into the Data seed so a fresh install needs no curl/sudo.
+# Runs once (state file), invoked by unixnu-autofix at first boot.
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin
+LOG=/Library/Logs/unixnu-bootfix.log
+D=/var/db/.unixnu-bootfix-done
+[ -f "$D" ] && exit 0
+# 5s watchdog: dscl/visudo can hang on this port's directory service.
+T() {
+  ( "$@" ) & P=$!
+  ( sleep 5; kill -TERM "$P" 2>/dev/null ) & W=$!
+  wait "$P" 2>/dev/null; R=$?
+  kill "$W" 2>/dev/null; wait "$W" 2>/dev/null
+  return $R
+}
+{
+echo "== unixnu-bootfix $(date) =="
+# 1) Third-party launchd plists MUST be root:wheel or launchd refuses them.
+for f in /Library/LaunchDaemons/org.unixnu.autofix.plist \
+         /Library/LaunchAgents/org.unixnu.sheng-tablet-ui.plist \
+         /Library/LaunchAgents/org.unixnu.postlogin.plist; do
+  [ -f "$f" ] || continue
+  /usr/sbin/chown root:wheel "$f"; /bin/chmod 644 "$f"
+done
+# 2) Empty-password account: tapping the user icon at LoginWindow goes to
+#    the desktop, so no on-screen keyboard is ever needed at the lock screen.
+T /usr/bin/dscl . -passwd /Users/unixnu "" 2>&1
+if ! T /usr/bin/dscl . -authonly unixnu "" >/dev/null 2>&1; then
+  T /usr/bin/dscl . -create /Users/unixnu Password "" 2>&1
+fi
+# 3) Login window: avatar list, auto login, never lock on wake.
+/usr/bin/defaults write /Library/Preferences/com.apple.loginwindow SHOWFULLNAME -bool false
+/usr/bin/defaults write /Library/Preferences/com.apple.loginwindow showInputMenu -bool true
+/usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string unixnu
+/usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUserScreenLocked -bool false
+/usr/bin/defaults write /Library/Preferences/com.apple.loginwindow DisableFDEAutoLogin -bool false
+/usr/bin/defaults write /Library/Preferences/com.apple.loginwindow DisableScreenLock -bool true
+/usr/bin/defaults write /Library/Preferences/com.apple.loginwindow lastUser -string loggedIn
+# kcpassword must match the empty account password (12-byte XOR, baked in seed).
+/usr/bin/perl -e '
+my @k=(0x7D,0x89,0x52,0x23,0xD2,0xBC,0xDD,0xEA,0xA3,0xB9,0x1C);
+my $p=""; my $n=12; my $out="";
+for(my $i=0;$i<$n;$i++){ $out .= chr(0 ^ $k[$i%11]); }
+open(F,">/etc/kcpassword") or die $!; print F $out; close F;
+chmod 0600, "/etc/kcpassword"; chown 0, 0, "/etc/kcpassword";
+' 2>&1
+# 4) sudo without a password (local lab account only).
+/bin/mkdir -p /etc/sudoers.d
+/usr/bin/printf '%s\n' 'unixnu ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/unixnu-nopasswd
+/usr/sbin/chown root:wheel /etc/sudoers.d/unixnu-nopasswd
+/bin/chmod 440 /etc/sudoers.d/unixnu-nopasswd
+T /usr/sbin/visudo -c 2>&1 || /bin/rm -f /etc/sudoers.d/unixnu-nopasswd
+# 5) Never auto-lock. macOS reads the ByHost screensaver domain here,
+#    not the plain /Library/Preferences one.
+/usr/bin/sudo -u unixnu /usr/bin/defaults -currentHost write com.apple.screensaver idleTime -int 0
+/usr/bin/sudo -u unixnu /usr/bin/defaults -currentHost write com.apple.screensaver askForPassword -int 0
+/usr/bin/sudo -u unixnu /usr/bin/defaults -currentHost write com.apple.screensaver askForPasswordDelay -int 0
+/usr/bin/defaults write /Library/Preferences/com.apple.screensaver askForPassword -int 0
+/usr/bin/defaults write /Library/Preferences/com.apple.screensaver askForPasswordDelay -int 0
+/usr/bin/defaults write /Library/Preferences/com.apple.screensaver idleTime -int 0
+/usr/bin/defaults write /Library/Preferences/com.apple.loginwindow DisableScreenLock -bool true
+T /usr/bin/pmset -a displaysleep 0 sleep 0 disksleep 0 2>&1
+T /usr/bin/pmset -a standby 0 2>&1
+T /usr/bin/pmset -a powernap 0 2>&1
+T /usr/sbin/systemsetup -setcomputersleep Off 2>&1
+# 6) Hide the wrong menu-bar clock. All runtime routes to change the Cocoa
+#    system TZ are refused by SIP (150); hiding the UTC display is Data-writable.
+/usr/bin/sudo -u unixnu /usr/bin/defaults write com.apple.controlcenter "NSStatusItem Visible Clock" -bool false
+/usr/bin/sudo -u unixnu /usr/bin/defaults -currentHost write com.apple.controlcenter "NSStatusItem Visible Clock" -bool false
+/usr/bin/killall ControlCenter 2>/dev/null
+# 7) Stop timed's periodic NTP wallclock nudges (bootout is SIP-refused, only
+#    the disable flag is honoured). Do NOT fight /var/db/timed plist keys.
+/bin/launchctl disable system/com.apple.timed 2>&1
+/usr/bin/killall timed 2>/dev/null
+# 8) Gatekeeper / quarantine + Chinese input sources (best effort).
+/usr/sbin/spctl --status 2>/dev/null | grep -q disabled || /usr/sbin/spctl --master-disable 2>/dev/null
+/usr/bin/xattr -dr com.apple.quarantine /Applications 2>/dev/null
+/usr/bin/defaults write /Library/Preferences/com.apple.TextInputMenu visible -bool true
+if ! /usr/bin/defaults read /Users/unixnu/Library/Preferences/com.apple.HIToolbox AppleEnabledInputSources 2>/dev/null | grep -q "SCIM.ITABC"; then
+  /usr/bin/defaults write /Users/unixnu/Library/Preferences/com.apple.HIToolbox AppleEnabledInputSources -array \
+    '{ InputSourceKind = "Keyboard Input Method"; InputSourceID = "com.apple.inputmethod.SCIM.ITABC"; KeyboardLayoutIdentifier = -1; }' \
+    '{ InputSourceKind = "Keyboard Layout"; KeyboardLayoutID = 252; KeyboardLayoutName = ABC; }' 2>&1
+  /usr/bin/defaults write /Users/unixnu/Library/Preferences/com.apple.HIToolbox AppleSelectedInputSources -array \
+    '{ InputSourceKind = "Keyboard Input Method"; InputSourceID = "com.apple.inputmethod.SCIM.ITABC"; KeyboardLayoutIdentifier = -1; }' 2>&1
+fi
+/usr/sbin/chown -R unixnu:staff /Users/unixnu/Library/Preferences 2>/dev/null
+/bin/chmod 666 /Library/Preferences/com.apple.universalaccess.plist 2>/dev/null
+# 9) Bring the tablet UI agent up in the Aqua session.
+/bin/launchctl enable gui/501/org.unixnu.sheng-tablet-ui 2>&1
+if ! /bin/launchctl print gui/501/org.unixnu.sheng-tablet-ui >/dev/null 2>&1; then
+  /bin/launchctl bootstrap gui/501 /Library/LaunchAgents/org.unixnu.sheng-tablet-ui.plist 2>&1
+fi
+echo "-- bootfix state --"
+T /usr/bin/dscl . -authonly unixnu "" >/dev/null 2>&1 && echo "EMPTY_PASSWORD_AUTH_OK" || echo "EMPTY_PASSWORD_AUTH_FAIL"
+/usr/bin/sudo -n /usr/bin/true 2>&1 && echo "SUDO_NOPASSWD_OK" || echo "SUDO_NOPASSWD_FAIL"
+/bin/launchctl print-disabled system 2>&1 | grep -i timed
+/bin/date 2>&1
+echo "== bootfix done $(date) =="
+} >> "$LOG" 2>&1
+/usr/bin/touch "$D"
 exit 0
 '''
 POSTLOGIN_SCRIPT = r'''#!/bin/sh
@@ -325,9 +484,15 @@ def enable_pinyin(path):
 
 def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
     # 1. Time zone -> Asia/Shanghai (UTC+8)
-    replace_symlink(mount / 'private/etc/localtime', '/var/db/timezone/localtime')
-    replace_symlink(mount / 'private/var/db/timezone/localtime', ZONEINFO_PATH)
+    #    /private/etc/localtime points DIRECTLY at the zoneinfo file (as the
+    #    validated fix.sh does): /var/db/timezone sits on the SIP-sealed volume
+    #    and gets rebuilt at boot, so a chain through it can fall back to GMT.
+    replace_symlink(mount / 'private/etc/localtime', ZONEINFO_PATH)
+    replace_symlink(mount / 'private/var/db/timezone/localtime',
+                    '/var/db/timezone/zoneinfo/' + TIMEZONE)
     replace_symlink(mount / 'private/var/db/timezone/zoneinfo', '/usr/share/zoneinfo')
+    # Boot may rebuild zoneinfo -> /usr/share/zoneinfo.default; both trees are
+    # complete tzdata, so the absolute localtime link above still resolves UTC+8.
     merge_plist(mount / 'Library/Preferences/.GlobalPreferences.plist',
                 {'AppleTimeZone': TIMEZONE, 'AppleLanguages': [LANGUAGE],
                  'AppleLocale': LOCALE, 'AppleMeasurementUnits': 'Centimeters',
@@ -352,6 +517,11 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
         'autoLoginUser': LAB_USER,
         'autoLoginUserScreenLocked': False,
         'showInputMenu': True,
+        # Passwordless login: avatar list, tap the icon -> desktop (no keyboard).
+        'SHOWFULLNAME': False,
+        'DisableFDEAutoLogin': False,
+        'DisableScreenLock': True,
+        'lastUser': 'loggedIn',
     })
 
     # 4. System-wide screensaver / lock screen: never ask for a password
@@ -359,6 +529,10 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
         'askForPassword': 0,
         'askForPasswordDelay': 0,
     })
+    # ControlCenter menu-bar clock shows UTC on this port (SIP pins the Cocoa
+    # system TZ to GMT). Hide it; the real time is available via `date`.
+    merge_plist(mount / 'Library/Preferences/com.apple.controlcenter.plist',
+                {'NSStatusItem Visible Clock': False})
 
     # 5. Simplified Chinese Pinyin + virtual HID keyboard layout
     enable_pinyin(mount / 'Library/Preferences/com.apple.HIToolbox.plist')
@@ -382,6 +556,28 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
     if root:
         os.chown(fix, 0, 0)
     log('installed /usr/local/bin/unixnu-autofix')
+    boot = mount / 'usr/local/bin/unixnu-bootfix'
+    boot.write_text(BOOTFIX_SCRIPT)
+    os.chmod(boot, 0o755)
+    if root:
+        os.chown(boot, 0, 0)
+    log('installed /usr/local/bin/unixnu-bootfix')
+    # Empty-password auto-login credential (12-byte XOR of the empty password).
+    K = bytes([0x7D, 0x89, 0x52, 0x23, 0xD2, 0xBC, 0xDD, 0xEA, 0xA3, 0xB9, 0x1C])
+    kc = mount / 'private/etc/kcpassword'
+    kc.parent.mkdir(parents=True, exist_ok=True)
+    kc.write_bytes(bytes(K[i % 11] for i in range(12)))
+    os.chmod(kc, 0o600)
+    if root:
+        os.chown(kc, 0, 0)
+    log('installed /private/etc/kcpassword (empty-password auto login)')
+    sudo = mount / 'etc/sudoers.d/unixnu-nopasswd'
+    sudo.parent.mkdir(parents=True, exist_ok=True)
+    sudo.write_text('unixnu ALL=(ALL) NOPASSWD: ALL\n')
+    os.chmod(sudo, 0o440)
+    if root:
+        os.chown(sudo, 0, 0)
+    log('installed /etc/sudoers.d/unixnu-nopasswd')
     daemon = mount / 'Library/LaunchDaemons/org.unixnu.autofix.plist'
     daemon.parent.mkdir(parents=True, exist_ok=True)
     daemon.write_text(AUTOFIX_DAEMON)
@@ -421,6 +617,9 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
         merge_plist(prefs / 'com.apple.loginwindow.plist', {
             'showInputMenu': True,
         }, LAB_UID, USER_TEMPLATE_GID)
+        merge_plist(prefs / 'com.apple.controlcenter.plist',
+                    {'NSStatusItem Visible Clock': False},
+                    LAB_UID, USER_TEMPLATE_GID)
         enable_pinyin(prefs / 'com.apple.HIToolbox.plist')
         if root:
             os.chown(prefs / 'com.apple.HIToolbox.plist', LAB_UID, USER_TEMPLATE_GID)
