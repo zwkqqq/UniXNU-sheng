@@ -93,6 +93,14 @@ final class ShengAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupStatusItem()
         autoRotMonitor.start(rotCtrl: rotCtrl)
         registerToggleHotKey()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(aquaSessionBecameActive),
+            name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        // Any Accessibility Keyboard enabled for the LoginWindow password field
+        // must never linger on the desktop after unlock.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.setSystemAccessibilityKeyboard(false)
+        }
 
         print("[ShengTabletUI] started pid=\(getpid()) euid=\(geteuid()) session=\(isLoginWindowSession ? "LoginWindow/Root" : "Aqua") backend=\(bridge.activeBackendDescription)")
         fflush(stdout)
@@ -286,13 +294,48 @@ final class ShengAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/local/bin/unixnu-update")
         task.arguments = ["--notify"]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = pipe
         do {
             try task.run()
+            task.waitUntilExit()
+            let raw = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let detail = raw.split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { $0.hasPrefix("update check:") }
+                ?? "未收到更新服务器响应（请检查 Wi-Fi 后重试）"
+            let alert = NSAlert()
+            alert.messageText = "UniXNU 项目更新检查"
+            alert.informativeText = String(detail)
+            alert.addButton(withTitle: "好")
+            alert.runModal()
         } catch {
             let alert = NSAlert()
             alert.messageText = "无法启动更新检查"
             alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: "好")
             alert.runModal()
+        }
+    }
+
+    private func setSystemAccessibilityKeyboard(_ enabled: Bool) {
+        let val = enabled ? "true" : "false"
+        let home = NSHomeDirectory()
+        let cmd = "defaults write /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff -bool \(val); "
+            + "defaults write '\(home)/Library/Preferences/com.apple.universalaccess' virtualKeyboardOnOff -bool \(val); "
+            + "killall AssistiveControl 2>/dev/null || true"
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", cmd]
+        if (try? task.run()) != nil {
+            task.waitUntilExit()
+        }
+    }
+
+    @objc private func aquaSessionBecameActive() {
+        if !isLoginWindowSession {
+            setSystemAccessibilityKeyboard(false)
         }
     }
 
@@ -357,6 +400,10 @@ final class ShengAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func switchToLoginWindow() {
+        // Launchd on this port may not autoload our LoginWindow LaunchAgent. Turn on
+        // the system Accessibility Keyboard for the password screen only, and let the
+        // Aqua session turn it back off as soon as the tablet is unlocked.
+        setSystemAccessibilityKeyboard(true)
         // Same loginwindow session switch OPPO uses (Path 2B), without touching authdb or OPDUnlock.
         // Launches the LaunchAgent in LoginWindow session (LimitLoadToSessionType includes LoginWindow)
         // where the soft keyboard can be summoned via its edge capsule to type into Apple's native password field.
