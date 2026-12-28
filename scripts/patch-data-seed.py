@@ -87,16 +87,27 @@ echo "== unixnu-autofix boot $(date) ==" >> "$LOG" 2>&1
 /usr/bin/defaults write /Library/Preferences/com.apple.timezone.auto Active -bool false
 /usr/bin/defaults write /var/db/timed/com.apple.timed TMAutomaticTimeZoneEnabled -bool false
 /usr/bin/defaults write /var/db/timed/com.apple.timed TMTimeZone -string Asia/Shanghai
-/usr/bin/defaults write /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff -bool false
 /usr/bin/defaults write /Library/Preferences/com.apple.TextInputMenu visible -bool true
-mkdir -p "$U/Library/Preferences" "$U/Library/Logs"
-/usr/bin/defaults write "$U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff -bool false
-/usr/bin/defaults write "$U/Library/Preferences/com.apple.TextInputMenu" visible -bool true
-/usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleTimeZone -string Asia/Shanghai
-/usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleLanguages -array zh-CN
-/usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleLocale -string zh_CN
-chown -R unixnu:staff "$U/Library/Preferences" "$U/Library/Logs"
-/usr/bin/killall cfprefsd 2>/dev/null
+echo "-- launchd bootstrap --" >> "$LOG" 2>&1
+for UID_X in 501 0; do
+  /bin/launchctl enable "gui/$UID_X/org.unixnu.sheng-tablet-ui" 2>>"$LOG"
+  if ! /bin/launchctl print "gui/$UID_X/org.unixnu.sheng-tablet-ui" >/dev/null 2>&1; then
+    /bin/launchctl bootstrap "gui/$UID_X" /Library/LaunchAgents/org.unixnu.sheng-tablet-ui.plist 2>>"$LOG"
+  fi
+done
+CONSOLE=$(/usr/bin/stat -f %Su /dev/console 2>/dev/null || echo root)
+# Never clobber the temporary LoginWindow Accessibility Keyboard while the
+# LoginWindow (root) session is active; the Aqua instance turns it back off.
+if [ "$CONSOLE" != "root" ]; then
+  /usr/bin/defaults write /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff -bool false
+  mkdir -p "$U/Library/Preferences" "$U/Library/Logs"
+  /usr/bin/defaults write "$U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff -bool false
+  /usr/bin/defaults write "$U/Library/Preferences/com.apple.TextInputMenu" visible -bool true
+  /usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleTimeZone -string Asia/Shanghai
+  /usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleLanguages -array zh-CN
+  /usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleLocale -string zh_CN
+  chown -R unixnu:staff "$U/Library/Preferences" "$U/Library/Logs"
+fi
 echo "-- boot state --" >> "$LOG" 2>&1
 /bin/date >> "$LOG" 2>&1
 /usr/sbin/systemsetup -gettimezone >> "$LOG" 2>&1
@@ -120,10 +131,19 @@ echo "===== unixnu-postlogin $(date) uid=$(id -u) pid=$$ args=$* ====="
 if [ "$1" = "--notify" ]; then
   M=$(curl -fsSL --connect-timeout 5 https://github.com/zwkqqq/UniXNU-sheng/releases/latest/download/manifest.txt 2>/dev/null | grep '^version=' | head -1)
   CUR=$(cat "/Library/Application Support/UniXNU/VERSION" 2>/dev/null)
-  echo "update check: manifest=${M:-unavailable} local=${CUR:-unknown}"
+  echo "update check: 已安装 ${CUR:-unknown}，线上 ${M:-无法连接（请检查 Wi-Fi）}"
   osascript -e "display notification \"已安装 ${CUR:-unknown}，线上 ${M:-无法连接}\" with title \"UniXNU 更新检查\"" 2>/dev/null
 fi
+# Ensure the tablet UI agent is bootstrapped in both Aqua and LoginWindow domains.
+for UID_X in 501 0; do
+  /bin/launchctl enable "gui/$UID_X/org.unixnu.sheng-tablet-ui" 2>/dev/null
+  if ! /bin/launchctl print "gui/$UID_X/org.unixnu.sheng-tablet-ui" >/dev/null 2>&1; then
+    /bin/launchctl bootstrap "gui/$UID_X" /Library/LaunchAgents/org.unixnu.sheng-tablet-ui.plist 2>/dev/null
+  fi
+done
 # 1) user-level prefs: no persistent keyboard; input menu offers on-demand keyboard
+defaults write /Library/Preferences/com.apple.universalaccess virtualKeyboardOnOff -bool false 2>&1
+killall AssistiveControl 2>/dev/null
 defaults write com.apple.universalaccess virtualKeyboardOnOff -bool false 2>&1
 defaults write com.apple.TextInputMenu visible -bool true 2>&1
 defaults write .GlobalPreferences AppleTimeZone -string Asia/Shanghai 2>&1
@@ -227,6 +247,8 @@ AUTOFIX_DAEMON = '''<?xml version="1.0" encoding="UTF-8"?>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
+	<key>StartInterval</key>
+	<integer>60</integer>
 	<key>ProcessType</key>
 	<string>Background</string>
 	<key>StandardOutPath</key>
@@ -319,6 +341,10 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
 
     # 2. Accessibility keyboard OFF by default (on-demand only) + Input menu in the menu bar
     merge_plist(mount / 'Library/Preferences/com.apple.universalaccess.plist', KEYBOARD_PREFS)
+    # World-writable so ShengTabletUI can temporarily enable the Accessibility Keyboard
+    # for the LoginWindow password screen and switch it back off on unlock.
+    if root:
+        os.chmod(mount / 'Library/Preferences/com.apple.universalaccess.plist', 0o666)
     merge_plist(mount / 'Library/Preferences/com.apple.TextInputMenu.plist', {'visible': True})
 
     # 3. Login window: keep auto-login, never lock the session on wake
@@ -344,8 +370,11 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
     kbdtype.write_bytes(plistlib.dumps(kbd_data, fmt=plistlib.FMT_BINARY))
     log('virtual HID keyboard layout 1-1575-0 -> ANSI 40')
 
-    # 5b. Boot-time fixer: re-assert time zone + Accessibility Keyboard every boot
+    # 5b. Boot-time fixer: re-assert time zone + bootstrap GUI agents every minute
     #     and copy a diagnostic report to the desktop.
+    for d in ('Library/LaunchDaemons', 'Library/LaunchAgents'):
+        p = mount / d
+        log(f'{d}: is_symlink={p.is_symlink()} target={os.readlink(p) if p.is_symlink() else "-"}')
     fix = mount / 'usr/local/bin/unixnu-autofix'
     fix.parent.mkdir(parents=True, exist_ok=True)
     fix.write_text(AUTOFIX_SCRIPT)
