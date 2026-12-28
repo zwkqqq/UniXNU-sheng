@@ -13,6 +13,8 @@ Changes written into the seed's /System/Volumes/Data template tree:
   * Per-login fixer/diagnostics (unixnu-postlogin): re-assert timezone +
     keyboard prefs as the user, bring ShengTabletUI up, write diagnostics to
     ~/Desktop/unixnu-autofix.txt
+  * Simplified Chinese UI language (AppleLanguages=zh-CN, AppleLocale=zh_CN)
+  * Gatekeeper / quarantine relaxations + app-launch diagnostics for third-party apps
   * Login window: keep auto-login (unixnu) and never lock on wake
     (autoLoginUserScreenLocked=false, showInputMenu=true)
   * Screensaver / display sleep: never ask for a password
@@ -47,6 +49,8 @@ import tempfile
 from pathlib import Path
 
 TIMEZONE = 'Asia/Shanghai'
+LANGUAGE = 'zh-CN'
+LOCALE = 'zh_CN'
 ZONEINFO_PATH = '/usr/share/zoneinfo/' + TIMEZONE
 USER_TEMPLATE_GID = 20  # staff
 LAB_USER = 'unixnu'
@@ -77,6 +81,9 @@ echo "== unixnu-autofix boot $(date) ==" >> "$LOG" 2>&1
 /bin/ln -sfn /usr/share/zoneinfo /private/var/db/timezone/zoneinfo
 /bin/ln -sfn /var/db/timezone/localtime /private/etc/localtime
 /usr/bin/defaults write /Library/Preferences/.GlobalPreferences AppleTimeZone -string Asia/Shanghai
+/usr/bin/defaults write /Library/Preferences/.GlobalPreferences AppleLanguages -array zh-CN
+/usr/bin/defaults write /Library/Preferences/.GlobalPreferences AppleLocale -string zh_CN
+/usr/sbin/spctl --master-disable 2>/dev/null
 /usr/bin/defaults write /Library/Preferences/com.apple.timezone.auto Active -bool false
 /usr/bin/defaults write /var/db/timed/com.apple.timed TMAutomaticTimeZoneEnabled -bool false
 /usr/bin/defaults write /var/db/timed/com.apple.timed TMTimeZone -string Asia/Shanghai
@@ -86,6 +93,8 @@ mkdir -p "$U/Library/Preferences" "$U/Library/Logs"
 /usr/bin/defaults write "$U/Library/Preferences/com.apple.universalaccess" virtualKeyboardOnOff -bool false
 /usr/bin/defaults write "$U/Library/Preferences/com.apple.TextInputMenu" visible -bool true
 /usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleTimeZone -string Asia/Shanghai
+/usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleLanguages -array zh-CN
+/usr/bin/defaults write "$U/Library/Preferences/.GlobalPreferences" AppleLocale -string zh_CN
 chown -R unixnu:staff "$U/Library/Preferences" "$U/Library/Logs"
 /usr/bin/killall cfprefsd 2>/dev/null
 echo "-- boot state --" >> "$LOG" 2>&1
@@ -109,7 +118,7 @@ echo "===== unixnu-postlogin $(date) uid=$(id -u) pid=$$ args=$* ====="
 # Called with --notify from ShengTabletUI's "检查项目更新…" menu: report the
 # published version as a notification, then continue with the session fix.
 if [ "$1" = "--notify" ]; then
-  M=$(curl -fsSL --connect-timeout 8 https://github.com/zwkqqq/UniXNU-sheng/releases/latest/download/manifest.txt 2>/dev/null | grep '^version=' | head -1)
+  M=$(curl -fsSL --connect-timeout 5 https://github.com/zwkqqq/UniXNU-sheng/releases/latest/download/manifest.txt 2>/dev/null | grep '^version=' | head -1)
   CUR=$(cat "/Library/Application Support/UniXNU/VERSION" 2>/dev/null)
   echo "update check: manifest=${M:-unavailable} local=${CUR:-unknown}"
   osascript -e "display notification \"已安装 ${CUR:-unknown}，线上 ${M:-无法连接}\" with title \"UniXNU 更新检查\"" 2>/dev/null
@@ -118,6 +127,11 @@ fi
 defaults write com.apple.universalaccess virtualKeyboardOnOff -bool false 2>&1
 defaults write com.apple.TextInputMenu visible -bool true 2>&1
 defaults write .GlobalPreferences AppleTimeZone -string Asia/Shanghai 2>&1
+defaults write .GlobalPreferences AppleLanguages -array zh-CN 2>&1
+defaults write .GlobalPreferences AppleLocale -string zh_CN 2>&1
+# Best-effort third-party app launch fixes (the macOS 27.3 profile ships without AppSync)
+/usr/sbin/spctl --master-disable 2>&1
+xattr -dr com.apple.quarantine /Applications 2>/dev/null
 # ShengTabletUI preferences: small edge capsule + double tap, no permanent keyboard
 defaults write org.unixnu.sheng-tablet-ui KbdShowEdgeCapsule -bool true 2>&1
 defaults write org.unixnu.sheng-tablet-ui KbdDoubleTapToShowEnabled -bool true 2>&1
@@ -134,6 +148,9 @@ ls -l /etc/localtime /private/var/db/timezone/localtime 2>&1
 defaults read com.apple.universalaccess virtualKeyboardOnOff 2>&1
 defaults read com.apple.TextInputMenu visible 2>&1
 defaults read .GlobalPreferences AppleTimeZone 2>&1
+defaults read .GlobalPreferences AppleLanguages 2>&1
+defaults read .GlobalPreferences AppleLocale 2>&1
+spctl --status 2>&1
 # 2) bring ShengTabletUI up and inspect it
 echo "-- launch ShengTabletUI --"
 launchctl list 2>&1 | grep -i unixnu
@@ -163,6 +180,8 @@ ls -lat /Library/Logs/DiagnosticReports 2>&1 | head -n 12
 for f in "$U/Library/Logs/DiagnosticReports"/ShengTabletUI* /Library/Logs/DiagnosticReports/ShengTabletUI*; do
   if [ -f "$f" ]; then echo "== $f"; head -n 45 "$f"; fi
 done
+echo "-- app launch / AMFI / Gatekeeper log --"
+log show --last 5m --style compact --predicate 'eventMessage CONTAINS "AMFI" OR eventMessage CONTAINS "Gatekeeper" OR eventMessage CONTAINS "code signature" OR eventMessage CONTAINS "not opened"' 2>&1 | tail -n 40
 echo "-- system log --"
 log show --last 3m --style compact --predicate 'process == "ShengTabletUI" OR eventMessage CONTAINS "ShengTabletUI" OR (process == "launchd" AND eventMessage CONTAINS "org.unixnu")' 2>&1 | tail -n 70
 echo "-- hid --"
@@ -288,7 +307,9 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
     replace_symlink(mount / 'private/var/db/timezone/localtime', ZONEINFO_PATH)
     replace_symlink(mount / 'private/var/db/timezone/zoneinfo', '/usr/share/zoneinfo')
     merge_plist(mount / 'Library/Preferences/.GlobalPreferences.plist',
-                {'AppleTimeZone': TIMEZONE}, 0, 0)
+                {'AppleTimeZone': TIMEZONE, 'AppleLanguages': [LANGUAGE],
+                 'AppleLocale': LOCALE, 'AppleMeasurementUnits': 'Centimeters',
+                 'AppleTemperatureUnit': 'Celsius'}, 0, 0)
     merge_plist(mount / 'Library/Preferences/com.apple.timezone.auto.plist',
                 {'Active': False}, 0, 0)
     merge_plist(mount / 'private/var/db/timed/com.apple.timed.plist', {
@@ -355,7 +376,9 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
     if home.is_dir():
         prefs = home / 'Library/Preferences'
         merge_plist(prefs / '.GlobalPreferences.plist',
-                    {'AppleTimeZone': TIMEZONE},
+                    {'AppleTimeZone': TIMEZONE, 'AppleLanguages': [LANGUAGE],
+                     'AppleLocale': LOCALE, 'AppleMeasurementUnits': 'Centimeters',
+                     'AppleTemperatureUnit': 'Celsius'},
                     LAB_UID, USER_TEMPLATE_GID)
         merge_plist(prefs / 'com.apple.universalaccess.plist', KEYBOARD_PREFS,
                     LAB_UID, USER_TEMPLATE_GID)
@@ -388,10 +411,19 @@ def patch_tree(mount, tablet_ui=None, update_dir=None, version='', root=True):
 
     # 8. Project updater (checks GitHub Release, honours system proxy)
     if update_dir is not None:
-        install_file(update_dir / 'unixnu-update.py',
-                     mount / 'usr/local/bin/unixnu-update', 0o755, root)
-        install_file(update_dir / 'org.unixnu.update.plist',
-                     mount / 'Library/LaunchAgents/org.unixnu.update.plist', 0o644, root)
+        # Route 2: /usr/local/bin/unixnu-update is invoked with --notify from
+        # ShengTabletUI's update menu; point it at the postlogin helper (which
+        # checks the latest Release manifest and posts a notification), and do
+        # not install the legacy LaunchAgent so there is only one login item.
+        upd = mount / 'usr/local/bin/unixnu-update'
+        upd.write_text(POSTLOGIN_SCRIPT)
+        os.chmod(upd, 0o755)
+        if root:
+            os.chown(upd, 0, 0)
+        log('installed /usr/local/bin/unixnu-update (route-2 --notify check)')
+        legacy = mount / 'Library/LaunchAgents/org.unixnu.update.plist'
+        if legacy.exists():
+            legacy.unlink()
         support = mount / 'Library/Application Support/UniXNU'
         support.mkdir(parents=True, exist_ok=True)
         (support / 'VERSION').write_text((version or 'unknown') + '\n')
