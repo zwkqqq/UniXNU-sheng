@@ -53,17 +53,25 @@ jobs:
       - name: Check out core sources
         uses: actions/checkout@v4
         with:
-          repository: UniXNU/UniXNU
-          ref: ${{ inputs.core_ref }}
+          repository: zus12873/UniXNU
+          ref: 716bf7aa7ca58e9b3483d4f2b3bf3841b6c5daaa
           path: UniXNU
-          submodules: recursive
+          submodules: false
       - name: Check out firmware sources
         uses: actions/checkout@v4
         with:
-          repository: UniXNU/uefi-sheng
-          ref: 8156d2e54a9f57818dc8b415a1a7dc28ad9ba4be
+          repository: zus12873/uefi-sheng
+          ref: ec496e3ff2d4edf7df3fb06800397f44d776820c
           path: uefi-sheng
           submodules: false
+      - name: Fetch core submodules from huanmeng forks
+        run: |
+          cd UniXNU
+          for name in Adreno740 AdrenoMetal AppleKeyStoreState ArmCpu DarwinBoot GopFramebuffer RamBlock SoftwareAES ArmSmmu4K XnuPrelink; do
+            sed -i "s|https://github.com/UniXNU/$name.git|https://github.com/zus12873/$name.git|" .gitmodules
+          done
+          git submodule sync --recursive
+          git submodule update --init --recursive
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
