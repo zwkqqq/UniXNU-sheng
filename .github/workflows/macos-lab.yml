@@ -68,7 +68,7 @@ jobs:
         run: |
           cd UniXNU
           for name in Adreno740 AdrenoMetal AppleKeyStoreState ArmCpu DarwinBoot GopFramebuffer RamBlock SoftwareAES ArmSmmu4K XnuPrelink; do
-            sed -i "s|https://github.com/UniXNU/$name.git|https://github.com/zus12873/$name.git|" .gitmodules
+            sed -i '' "s|https://github.com/UniXNU/$name.git|https://github.com/zus12873/$name.git|" .gitmodules
           done
           git submodule sync --recursive
           git submodule update --init --recursive
