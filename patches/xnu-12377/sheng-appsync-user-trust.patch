@@ -107,7 +107,7 @@ index 0000000..bb89b9f
 +		kfree_data(bytes, size);
 +		kfree_type(TrustCache_t, cache);
 +	} else {
-+		printf("[appsync-trust] loaded user code %s\n", path);
++		printf("%s \n", path);
 +	}
 +	if (result != KERN_SUCCESS) {
 +		printf("%d %s \n", result, path);

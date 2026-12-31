@@ -17,10 +17,10 @@ diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
  
  #if DEBUG_BSDINIT
 -#define bsd_init_kprintf(x, ...) kprintf("bsd_init: " x, ## __VA_ARGS__)
-+#define bsd_init_kprintf(x, ...) do { bsd_init_checkpoint("bsd-progress: " x); kprintf("bsd_init: " x, ## __VA_ARGS__); bsd_init_checkpoint("bsd-call: " x); } while (0)
++#define bsd_init_kprintf(x, ...) do { bsd_init_checkpoint("c201" x); kprintf("bsd_init: " x, ## __VA_ARGS__); bsd_init_checkpoint("bsd-call: " x); } while (0)
  #else
 -#define bsd_init_kprintf(x, ...) boot_progress_stage("bsd_init: " x)
-+#define bsd_init_kprintf(x, ...) do { bsd_init_checkpoint("bsd-progress: " x); boot_progress_stage("bsd_init: " x); bsd_init_checkpoint("bsd-call: " x); } while (0)
++#define bsd_init_kprintf(x, ...) do { bsd_init_checkpoint("c202" x); boot_progress_stage("bsd_init: " x); bsd_init_checkpoint("bsd-call: " x); } while (0)
  #endif
  
  	throttle_init();

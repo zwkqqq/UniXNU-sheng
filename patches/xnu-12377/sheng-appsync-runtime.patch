@@ -40,7 +40,7 @@ index 11fbda0..08f10c9 100644
 +			printf("%d %d %d %d %d %d \n",
 +			    as_exec_stage, as_exec_status, as_helper_stage, as_helper_status, as_sb_stage, as_sb_status);
 +		}
-+		printf("[appsync-runtime] library=%d/%d\n", as_lib_stage, as_lib_status);
++		printf("%d %d \n", as_lib_stage, as_lib_status);
 +	}
  	native_cryptex_os_view(p, scratch);
  	native_gestalt_cache_drop(p, scratch);
