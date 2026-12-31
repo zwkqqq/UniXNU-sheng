@@ -37,7 +37,7 @@ index 11fbda0..08f10c9 100644
 +			native_gpu_addon_mount(p, scratch, 0x600, as_sb_source, sizeof(as_sb_source),
 +			    as_sb_point, sizeof(as_sb_point), "/System/Library/CoreServices/SystemVersion.plist",
 +			    "/System/Library/CoreServices/SpringBoard.app/UniXNUAppSync.runtime", &as_sb_stage, &as_sb_status);
-+			printf("[appsync-runtime] installd=%d/%d helper=%d/%d SpringBoard=%d/%d\n",
++			printf("%d %d %d %d %d %d \n",
 +			    as_exec_stage, as_exec_status, as_helper_stage, as_helper_status, as_sb_stage, as_sb_status);
 +		}
 +		printf("[appsync-runtime] library=%d/%d\n", as_lib_stage, as_lib_status);

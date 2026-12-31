@@ -11,7 +11,7 @@ diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
 +		if (PE_parse_boot_argn("log-bluetooth", &bluetooth_log, sizeof(bluetooth_log)) && bluetooth_log >= 2) {
 +			extern void sheng_dump_user_backtrace(const char *tag);
 +			char *description = exit_reason ? exit_reason_get_string_desc(exit_reason) : NULL;
-+			printf("[bluetooth exit] %s[%d] rv=0x%x reason=%u/0x%llx %s\n", p->p_comm, proc_getpid(p), rv,
++			printf("%s %d %x %u %llx %s \n", p->p_comm, proc_getpid(p), rv,
 +			    exit_reason ? exit_reason->osr_namespace : 0, exit_reason ? exit_reason->osr_code : 0ULL, description ? description : "-");
 +			if (current_proc() == p) {
 +				sheng_dump_user_backtrace(p->p_comm);

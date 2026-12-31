@@ -43,10 +43,10 @@ index a4f494d..52c1448 100644
 + */
 +#define PSA_DARWIN26_SIZE       0x100
 +#define PSA_DARWIN26_HEAD       0xc8
-+_Static_assert(sizeof(struct _posix_spawnattr) != PSA_DARWIN26_SIZE, "native and Darwin 26 spawn attributes need distinct sizes");
-+_Static_assert(offsetof(struct _posix_spawnattr, psa_sec_flags) == 0xaa, "native psa_sec_flags moved");
-+_Static_assert(offsetof(struct _posix_spawnattr, psa_crash_count) == 0xac, "native psa_crash_count moved");
-+_Static_assert(offsetof(struct _posix_spawnattr, psa_conclave_mem_limit) == 0xbc, "native psa_conclave_mem_limit moved");
++_Static_assert(sizeof(struct _posix_spawnattr) != PSA_DARWIN26_SIZE, "c101");
++_Static_assert(offsetof(struct _posix_spawnattr, psa_sec_flags) == 0xaa, "c102");
++_Static_assert(offsetof(struct _posix_spawnattr, psa_crash_count) == 0xac, "c103");
++_Static_assert(offsetof(struct _posix_spawnattr, psa_conclave_mem_limit) == 0xbc, "c104");
 +
 +static int
 +psa_from_darwin26(user_addr_t attrp, struct _posix_spawnattr *psa)
@@ -358,9 +358,9 @@ index b1ac3ad..7e93e95 100644
 +	/* Bring-up: why the home-screen processes exit (the abort message travels in the exit reason). */
 +	if (!strcmp(p->p_name, "chronod") || !strcmp(p->p_name, "backboardd") || !strcmp(p->p_name, "SpringBoard")) {
 +		char *desc = p->p_exit_reason ? exit_reason_get_string_desc(p->p_exit_reason) : NULL;
-+		printf("sheng-exit: %s[%d] status 0x%x reason ns %u code 0x%llx: %s\n", p->p_name, proc_getpid(p), rv,
++		printf("%s %d %x %u %llx %s \n", p->p_name, proc_getpid(p), rv,
 +		    p->p_exit_reason ? p->p_exit_reason->osr_namespace : 0,
-+		    p->p_exit_reason ? (unsigned long long)p->p_exit_reason->osr_code : 0ULL, desc ? desc : "(no description)");
++		    p->p_exit_reason ? (unsigned long long)p->p_exit_reason->osr_code : 0ULL, desc ? desc : "c105");
 +	}
 +
  	if (task) {
@@ -407,7 +407,7 @@ index 1c104b3..324460f 100644
 +	return SYSCTL_OUT(req, &state, sizeof(state));
 +}
 +SYSCTL_PROC(_security_mac, OID_AUTO, lockdown_mode_state_public, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
-+    0, 0, sysctl_lockdown_mode_state_public, "I", "Lockdown Mode state");
++    0, 0, sysctl_lockdown_mode_state_public, "I", "c106");
 +
  int
  get_lockdown_mode_state(void)
@@ -684,11 +684,11 @@ index 08db030..a7c759b 100644
  	OSSharedPtr<OSArray> me = OSMakeShared<OSArray>();
  
  	if (me && !me->initWithCapacity(capacity)) {
-+		printf("sheng-os: OSArray::withCapacity(%u) failed from %p\n", capacity, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
++		printf("%u %p \n", capacity, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
  		return nullptr;
  	}
 +	if (!me) {
-+		printf("sheng-os: OSArray alloc failed from %p\n", __builtin_ptrauth_strip(__builtin_return_address(0), 0));
++		printf("%p \n", __builtin_ptrauth_strip(__builtin_return_address(0), 0));
 +	}
  
  	return me;
@@ -697,7 +697,7 @@ index 08db030..a7c759b 100644
  	unsigned int newCount = count + 1;
  
  	if ((index > count) || !anObject) {
-+		printf("sheng-os: OSArray::setObject(%u/%u, %p) rejected from %p\n", index, count, anObject, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
++		printf("%u %u %p %p \n", index, count, anObject, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
  		return false;
  	}
  
@@ -709,7 +709,7 @@ index 0cad743..7c9f112 100644
  	OSSharedPtr<OSData> me = OSMakeShared<OSData>();
  
  	if (me && !me->initWithBytes(bytes, inLength)) {
-+		printf("sheng-os: OSData::withBytes(%p, %u) failed from %p\n", bytes, inLength, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
++		printf("%p %u %p \n", bytes, inLength, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
  		return nullptr;
  	}
  	return me;
@@ -721,7 +721,7 @@ index 67e94c1..ca3d1a8 100644
  	OSSharedPtr<OSDictionary> me = OSMakeShared<OSDictionary>();
  
  	if (me && !me->initWithCapacity(capacity)) {
-+		printf("sheng-os: OSDictionary::withCapacity(%u) failed from %p\n", capacity, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
++		printf("%u %p \n", capacity, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
  		return nullptr;
  	}
  
@@ -733,7 +733,7 @@ index dc2ed78..2c19d17 100644
  	OSSharedPtr<OSNumber> me = OSMakeShared<OSNumber>();
  
  	if (me && !me->init(value, newNumberOfBits)) {
-+		printf("sheng-os: OSNumber::withNumber(0x%llx, %u) failed from %p\n", value, newNumberOfBits, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
++		printf("%llx %u %p \n", value, newNumberOfBits, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
  		return nullptr;
  	}
  
@@ -745,11 +745,11 @@ index 6418d83..b696593 100644
  	OSSharedPtr<OSString> me = OSMakeShared<OSString>();
  
  	if (me && !me->initWithStringOfLength(cString, length)) {
-+		printf("sheng-os: OSString::withCString(%p, %zu) failed from %p\n", cString, length, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
++		printf("%p %zu %p \n", cString, length, __builtin_ptrauth_strip(__builtin_return_address(0), 0));
  		return nullptr;
  	}
 +	if (!me) {
-+		printf("sheng-os: OSString alloc failed from %p\n", __builtin_ptrauth_strip(__builtin_return_address(0), 0));
++		printf("%p \n", __builtin_ptrauth_strip(__builtin_return_address(0), 0));
 +	}
  
  	return me;
@@ -765,7 +765,7 @@ index 9d4e084..e63b148 100644
 -		return OSSymbol::withCString(aString->getCStringNoCopy());
 +		OSSharedPtr<const OSSymbol> sym = OSSymbol::withCString(aString->getCStringNoCopy());
 +		if (!sym) {
-+			printf("sheng-os: OSSymbol::withString(%s) failed from %p\n", aString->getCStringNoCopy(), __builtin_ptrauth_strip(__builtin_return_address(0), 0));
++			printf("%s %p \n", aString->getCStringNoCopy(), __builtin_ptrauth_strip(__builtin_return_address(0), 0));
 +		}
 +		return sym;
  	}
@@ -775,7 +775,7 @@ index 9d4e084..e63b148 100644
  	bool permanent = false;
  
  	if (key.smrk_len >= kMaxStringLength) {
-+		printf("sheng-os: OSSymbol::withCString length %zu\n", key.smrk_len);
++		printf("%zu \n", key.smrk_len);
  		return nullptr;
  	}
  
@@ -871,7 +871,7 @@ index 9760c9c..2eadcf0 100644
 +};
 +const struct page_table_attr * const native_user_pt_attr = &pmap_pt_attr_4k_user;
 +_Static_assert((ARM_PTE_REGION_MASK(T0SZ_USER) >> ARM_4K_TT_L0_SHIFT) + 1 == PMAP_ROOT_ALLOC_SIZE / sizeof(tt_entry_t),
-+    "the user L0 root must fit the root allocation size");
++    "c107");
 +
 +static inline uint64_t
 +pmap_user_tcr(uint64_t tcr)
@@ -912,7 +912,7 @@ index 9760c9c..2eadcf0 100644
  #if HAS_16BIT_ASID
 +	/* UniXNU: TCR_EL1.AS is set (TCR_EL1_ASID); on a core with 8-bit ASIDs it is RES0 and the ASIDs above 255 would alias. */
 +	if (((__builtin_arm_rsr64("ID_AA64MMFR0_EL1") >> 4) & 0xf) != 2) {
-+		panic("pmap: HAS_16BIT_ASID, but ID_AA64MMFR0_EL1 0x%llx has no 16-bit ASIDs", __builtin_arm_rsr64("ID_AA64MMFR0_EL1"));
++		panic("%llx", __builtin_arm_rsr64("ID_AA64MMFR0_EL1"));
 +	}
  	asid_chunk_size = MAX_HW_ASIDS;
  #else
@@ -1394,7 +1394,7 @@ index 29d7dbe..af797d0 100644
 +		}
 +	}
 +	if (get_bsdtask_info(task) && (proc_pid(get_bsdtask_info(task)) == 1 || sheng_exc_match)) {
-+		printf("sheng-exc: %s[%d] exception type=0x%x code=0x%llx subcode=0x%llx\n",
++		printf("%s %d %x %llx %llx \n",
 +		    proc_best_name(get_bsdtask_info(task)), proc_pid(get_bsdtask_info(task)),
 +		    exception, (unsigned long long)code[0], codeCnt > 1 ? (unsigned long long)code[1] : 0ULL);
 +#if __arm64__
@@ -1422,16 +1422,16 @@ index 29d7dbe..af797d0 100644
 +				}
 +				sheng_exc_count = sheng_exc_count + 1;
 +			}
-+			printf("sheng-exc: pc=0x%llx lr=0x%llx sp=0x%llx far=0x%llx esr=0x%x\n",
++			printf("%llx %llx %llx %llx %x \n",
 +			    pc, get_saved_state_lr(ss), get_saved_state_sp(ss), get_saved_state_far(ss), get_saved_state_esr(ss));
 +			for (unsigned r = 0; r < 29; r += 4) {
-+				printf("sheng-exc: x%u=0x%llx 0x%llx 0x%llx 0x%llx\n", r,
++				printf("%u %llx %llx %llx %llx \n", r,
 +				    get_saved_state_reg(ss, r), get_saved_state_reg(ss, r + 1),
 +				    r + 2 < 29 ? get_saved_state_reg(ss, r + 2) : 0ULL, r + 3 < 29 ? get_saved_state_reg(ss, r + 3) : 0ULL);
 +			}
 +			uint32_t insn[8] = {};
 +			if (copyin((user_addr_t)(pc - 16), insn, sizeof(insn)) == 0) {
-+				printf("sheng-exc: insn@pc-16 %08x %08x %08x %08x | %08x %08x %08x %08x\n",
++				printf("%08x %08x %08x %08x %08x %08x %08x %08x \n",
 +				    insn[0], insn[1], insn[2], insn[3], insn[4], insn[5], insn[6], insn[7]);
 +			}
 +			/* What the fault address maps to: physical page, managed DRAM or not, cache attributes. */
@@ -1439,14 +1439,14 @@ index 29d7dbe..af797d0 100644
 +			extern unsigned int pmap_cache_attributes(ppnum_t);
 +			extern boolean_t pmap_valid_page(ppnum_t);
 +			ppnum_t pn = pmap_find_phys(get_task_pmap(task), get_saved_state_far(ss));
-+			printf("sheng-exc: far page 0x%x managed=%d wimg=0x%x\n", pn, pn ? pmap_valid_page(pn) : -1,
++			printf("%x %d %x \n", pn, pn ? pmap_valid_page(pn) : -1,
 +			    pn ? pmap_cache_attributes(pn) : 0);
 +			if (thread == current_thread()) {
 +				/* The attributes the MMU uses for this user address (PAR_EL1[63:56] is the MAIR encoding) and SCTLR_EL1. */
 +				uint64_t par = 0, sctlr = 0, mair = 0;
 +				__asm__ volatile ("at s1e0w, %3\n isb\n mrs %0, par_el1\n mrs %1, sctlr_el1\n mrs %2, mair_el1"
 +				    : "=r"(par), "=r"(sctlr), "=r"(mair) : "r"(get_saved_state_far(ss)) : "memory");
-+				printf("sheng-exc: par=0x%llx (attr 0x%llx) sctlr=0x%llx mair=0x%llx\n", par, par >> 56, sctlr, mair);
++				printf("%llx %llx %llx %llx \n", par, par >> 56, sctlr, mair);
 +				void sheng_dump_user_backtrace(const char *tag);
 +				sheng_dump_user_backtrace("sheng-exc");
 +			}
@@ -1467,7 +1467,7 @@ index 29d7dbe..af797d0 100644
 +	if (ss == NULL) {
 +		return;
 +	}
-+	printf("sheng-ubt %s: pc=0x%llx lr=0x%llx sp=0x%llx fp=0x%llx x0=0x%llx x1=0x%llx x2=0x%llx\n", tag,
++	printf("%s %llx %llx %llx %llx %llx %llx %llx \n", tag,
 +	    get_saved_state_pc(ss), get_saved_state_lr(ss), get_saved_state_sp(ss), get_saved_state_fp(ss),
 +	    get_saved_state_reg(ss, 0), get_saved_state_reg(ss, 1), get_saved_state_reg(ss, 2));
 +	uint64_t fp = get_saved_state_fp(ss);
@@ -1476,7 +1476,7 @@ index 29d7dbe..af797d0 100644
 +		if (copyin((user_addr_t)fp, frame, sizeof(frame)) != 0) {
 +			break;
 +		}
-+		printf("sheng-ubt %s: #%d fp=0x%llx ret=0x%llx\n", tag, i, fp, frame[1] & 0x00007fffffffffffULL);
++		printf("%s %d %llx %llx \n", tag, i, fp, frame[1] & 0x00007fffffffffffULL);
 +		if (frame[0] <= fp) {
 +			break;
 +		}
@@ -1654,7 +1654,7 @@ index d3cd6e8..a8ba8cf 100644
 +		static int sheng_sign_logged = 0;
 +		if (!sheng_sign_logged) {
 +			sheng_sign_logged = 1;
-+			printf("sheng-sign: unsignedAddr=0x%llx key=%d addrDiv=%d diversity=0x%x disc=0x%llx a_key=0x%llx result=0x%llx\n",
++			printf("%llx %d %d %x %llx %llx %llx \n",
 +			    (unsigned long long)unsignedAddr, key, addrDiv, diversity,
 +			    (unsigned long long)extendedDiscriminator, (unsigned long long)pager->dyld_a_key,
 +			    (unsigned long long)*signedAddr);
@@ -1684,7 +1684,7 @@ index d3cd6e8..a8ba8cf 100644
 +#if !defined(__ARM_16K_PG__)
 +		static int sheng_fixup64_logged = 0;
 +		if (sheng_fixup64_logged < 12) {
-+			printf("sheng-chain[%d]: off=0x%llx value=0x%llx\n",
++			printf("%d %llx %llx \n",
 +			    sheng_fixup64_logged, (unsigned long long)((uintptr_t)chain - contents), (unsigned long long)value);
 +			sheng_fixup64_logged++;
 +		}
@@ -1727,7 +1727,7 @@ index d3cd6e8..a8ba8cf 100644
 +		static int sheng_fixup_logged = 0;
 +		if (!sheng_fixup_logged) {
 +			sheng_fixup_logged = 1;
-+			printf("sheng-fixup: value=0x%llx image_address=0x%llx slide=0x%llx startOff=0x%x pageIndex=%u userVA=0x%llx\n",
++			printf("%llx %llx %llx %x %u %llx \n",
 +			    (unsigned long long)value, (unsigned long long)hdr->mwli_image_address,
 +			    (unsigned long long)hdr->mwli_slide, firstStartOffset, pageIndex, (unsigned long long)userVA);
 +		}
@@ -1758,7 +1758,7 @@ index d3cd6e8..a8ba8cf 100644
 +			static int sheng_mwl_logged = 0;
 +			if (!sheng_mwl_logged) {
 +				sheng_mwl_logged = 1;
-+				printf("sheng-mwl: fmt=0x%x hdr_page_size=0x%x seg_page_size=0x%x seg_count=%u pageIndex=%u userVA=0x%llx segStart=0x%llx\n",
++				printf("%x %x %x %u %u %llx %llx \n",
 +				    hdr->mwli_pointer_format, hdr->mwli_page_size, seg->page_size, seg->page_count, pageIndex,
 +				    (unsigned long long)userVA, (unsigned long long)segStartAddress);
 +			}
@@ -1832,7 +1832,7 @@ index d3cd6e8..a8ba8cf 100644
 +	if (sheng_peek_logged < 8) {
 +		uint64_t first8 = 0;
 +		memcpy(&first8, buffer, sizeof(first8));
-+		printf("sheng-peek[%d]: off=0x%llx tainted=%d first8=0x%llx pnum=0x%x page_obj=%p top_obj=%p\n",
++		printf("%d %llx %d %llx %x %p %p \n",
 +		    sheng_peek_logged, (unsigned long long)backing_offset, tainted, (unsigned long long)first8,
 +		    (unsigned int)VM_PAGE_GET_PHYS_PAGE(page), (void *)page_object, (void *)VM_PAGE_OBJECT(top_page));
 +		sheng_peek_logged++;
@@ -1908,7 +1908,7 @@ index d3cd6e8..a8ba8cf 100644
 +		if (sheng_src_logged < 4) {
 +			uint64_t src8 = 0;
 +			memcpy(&src8, (const void *)src_vaddr, sizeof(src8));
-+			printf("sheng-src[%d]: off=0x%llx src8=0x%llx src_pnum=0x%x\n",
++			printf("%d %llx %llx %x \n",
 +			    sheng_src_logged, (unsigned long long)(offset + cur_offset), (unsigned long long)src8,
 +			    (unsigned int)VM_PAGE_GET_PHYS_PAGE(src_page));
 +			sheng_src_logged++;
@@ -1978,7 +1978,7 @@ index 543e621..1571e29 100644
 +			static int sheng_srpart_logged = 0;
 +			if (!sheng_srpart_logged) {
 +				sheng_srpart_logged = 1;
-+				printf("sheng-sr-part: slide_info_page_size=0x%x PAGE_SIZE=0x%lx si_start=0x%llx si_end=0x%llx version=%u\n",
++				printf("%x %lx %llx %llx %u \n",
 +				    slide_info_page_size, (unsigned long)PAGE_SIZE,
 +				    (unsigned long long)pager->srp_slide_info->si_start,
 +				    (unsigned long long)pager->srp_slide_info->si_end,

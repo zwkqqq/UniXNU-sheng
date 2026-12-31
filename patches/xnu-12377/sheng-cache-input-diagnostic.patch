@@ -27,7 +27,7 @@ index 98bcafe..85eeb24 100644
 +			int error = copyin((user_addr_t)(fp - 8), &object, sizeof(object));
 +			if (!error && object) error = copyin((user_addr_t)object, data, sizeof(data));
 +			copyin((user_addr_t)(previous_return - 0x1bba4 + 0x87208), strings, sizeof(strings));
-+			printf("[cache-input] object=%llx read=%d bytes=%llx length=%llu strings=%llx/%llu\n",
++			printf("%llx %d %llx %llu %llx %llu \n",
 +			    object, error, data[4], data[5], strings[0], strings[1]);
 +			if (!error && data[4] && data[5] >= 32 && data[5] <= 4 * 1024 * 1024) {
 +				extern void boot_cache_input_capture(user_addr_t, uint64_t) __attribute__((weak_import));
@@ -41,7 +41,7 @@ index 98bcafe..85eeb24 100644
 +					error = copyin((user_addr_t)(data[4] + offset), bytes, count);
 +					if (!error) for (size_t j = 0; j < count; j++) hash = (hash ^ bytes[j]) * 1099511628211ULL;
 +				}
-+				printf("[cache-input] first=%llx tail=%llx/%llx/%llx/%llx fnv64=%llx read=%d\n",
++				printf("%llx %llx %llx %llx %llx %llx %d \n",
 +				    first, tail[0], tail[1], tail[2], tail[3], hash, error);
 +			}
 +			cache_trace = 0;

@@ -110,7 +110,7 @@ index 0000000..bb89b9f
 +		printf("[appsync-trust] loaded user code %s\n", path);
 +	}
 +	if (result != KERN_SUCCESS) {
-+		printf("[appsync-trust] registration failed %d for %s\n", result, path);
++		printf("%d %s \n", result, path);
 +	}
 +	return result;
 +#endif
