@@ -219,7 +219,7 @@ jobs:
           target=UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos
           cp "$target/boot/boot.img" "$target/payload/payload.img" "$target/kernel/kernel.macho" "$target/package.manifest.json" artifacts/
           cp "$target/runtime/data.dbr" artifacts/
-          cp "$target/tree/build/prime-list.txt" "$target/tree/build/prime-list.json" artifacts/
+          cp "$target/tree/build/prime-list.txt" "$target/tree/build/prime-list.json" artifacts/ 2>/dev/null || true
           if [ "$BUILD_ROOT_STORAGE" = true ]; then
             cp "$target/userdata/userdata-root.json" artifacts/
             zstd -T0 -3 --sparse "$target/userdata/userdata-root.img" -o artifacts/userdata-root.img.zst
