@@ -150,6 +150,19 @@ jobs:
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/xnu-work
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/.cache/fakeroot
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/xnu
+      - name: Prefetch locked FreeBSD source for Ath12kWifi
+        run: |
+          dir=device/drivers/Ath12kWifi/deps/freebsd
+          if [ ! -d "$dir/.git" ]; then
+            mkdir -p "$dir"
+            git -C "$dir" init -q
+            git -C "$dir" remote add origin https://github.com/freebsd/freebsd-src.git
+            git -C "$dir" fetch -q --depth 1 --filter=blob:none origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
+            git -C "$dir" sparse-checkout init --cone
+            git -C "$dir" sparse-checkout set sys/compat/linuxkpi sys/net80211 sys/sys
+            git -C "$dir" checkout -q FETCH_HEAD
+          fi
+          git -C "$dir" rev-parse HEAD
       - name: Prepare installation
         working-directory: UniXNU
         run: |
