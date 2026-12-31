@@ -3,7 +3,7 @@ index 98bcafe..85eeb24 100644
 --- a/osfmk/kern/exception.c
 +++ b/osfmk/kern/exception.c
 @@ -1064,6 +1064,10 @@ sheng_dump_user_backtrace(const char *tag)
- 	printf("sheng-ubt %s: pc=0x%llx lr=0x%llx sp=0x%llx fp=0x%llx x0=0x%llx x1=0x%llx x2=0x%llx\n", tag,
+ 	printf("%s %llx %llx %llx %llx %llx %llx %llx \n", tag,
  	    get_saved_state_pc(ss), get_saved_state_lr(ss), get_saved_state_sp(ss), get_saved_state_fp(ss),
  	    get_saved_state_reg(ss, 0), get_saved_state_reg(ss, 1), get_saved_state_reg(ss, 2));
 +	uint32_t cache_trace = 0;
@@ -16,7 +16,7 @@ index 98bcafe..85eeb24 100644
 @@ -1071,6 +1075,36 @@ sheng_dump_user_backtrace(const char *tag)
  			break;
  		}
- 		printf("sheng-ubt %s: #%d fp=0x%llx ret=0x%llx\n", tag, i, fp, frame[1] & 0x00007fffffffffffULL);
+ 		printf("%s %d %llx %llx \n", tag, i, fp, frame[1] & 0x00007fffffffffffULL);
 +
 +		uint64_t ret = frame[1] & 0x00007fffffffffffULL;
 +		/* 24A446 launchd: cache-parser caller follows its fatal-cache frame.
