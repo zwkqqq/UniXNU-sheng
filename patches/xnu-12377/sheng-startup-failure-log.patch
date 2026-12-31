@@ -18,7 +18,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
  		int policy_error = sheng_boot_watchdog_policy(p, (uint64_t)scratch_addr);
 +		if (&boot_log_startup_result) boot_log_startup_result("c34", policy_error);
  		/* A full or unwritable Data volume (ENOSPC) only loses the job policy: boot on instead of a panic. */
- 		if (policy_error) printf("sheng watchdog launch policy failed: %d (continuing)\n", policy_error);
+ 		if (policy_error) printf("%d \n", policy_error);
  	}
  #endif
  #endif
