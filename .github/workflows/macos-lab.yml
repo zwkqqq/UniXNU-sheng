@@ -40,6 +40,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       UNIXNU_IPSW_JOBS: 16
+      NATIVE_METAL_DIR: ${{ github.workspace }}/NativeMetal
       HOMEBREW_NO_AUTO_UPDATE: 1
       GITHUB_TOKEN: ${{ github.token }}
       UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
@@ -63,6 +64,13 @@ jobs:
           repository: zus12873/uefi-sheng
           ref: ec496e3ff2d4edf7df3fb06800397f44d776820c
           path: uefi-sheng
+          submodules: false
+      - name: Check out NativeMetal sources
+        uses: actions/checkout@v4
+        with:
+          repository: zus12873/NativeMetal
+          ref: 075856095fb2deae8e5b3e92da80a7fcae8124ed
+          path: NativeMetal
           submodules: false
       - name: Fetch core submodules from huanmeng forks
         run: |
