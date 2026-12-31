@@ -12,37 +12,37 @@ diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
  	 *	Start the user bootstrap.
  	 */
  #ifdef  MACH_BSD
-+	startup_checkpoint("bootstrap: bsd_init enter");
++	startup_checkpoint("c1");
  	bsd_init();
-+	startup_checkpoint("bootstrap: bsd_init returned");
++	startup_checkpoint("c2");
  #endif
  
  
  	/*
  	 * Get rid of pages used for early boot tracing.
  	 */
-+	startup_checkpoint("bootstrap: kdebug_free_early_buf enter");
++	startup_checkpoint("c3");
  	kdebug_free_early_buf();
 -
 -	serial_keyboard_init();         /* Start serial keyboard if wanted */
 -
-+	startup_checkpoint("bootstrap: kdebug_free_early_buf returned");
++	startup_checkpoint("c4");
 +
-+	startup_checkpoint("bootstrap: serial_keyboard_init enter");
++	startup_checkpoint("c5");
 +	serial_keyboard_init();
-+	startup_checkpoint("bootstrap: serial_keyboard_init returned");         /* Start serial keyboard if wanted */
++	startup_checkpoint("c6");         /* Start serial keyboard if wanted */
 +
-+	startup_checkpoint("bootstrap: vm_page_init_local_q enter");
++	startup_checkpoint("c7");
  	vm_page_init_local_q(machine_info.max_cpus);
 -
-+	startup_checkpoint("bootstrap: vm_page_init_local_q returned");
++	startup_checkpoint("c8");
 +
-+	startup_checkpoint("bootstrap: thread_bind enter");
++	startup_checkpoint("c9");
  	thread_bind(PROCESSOR_NULL);
-+	startup_checkpoint("bootstrap: thread_bind returned");
-+	startup_checkpoint("bootstrap: resume_cluster_powerdown enter");
++	startup_checkpoint("c10");
++	startup_checkpoint("c11");
  	resume_cluster_powerdown();
-+	startup_checkpoint("bootstrap: resume_cluster_powerdown returned");
++	startup_checkpoint("c12");
  
  #if XNU_VM_HAS_DELAYED_PAGES
  	/*
@@ -50,19 +50,19 @@ diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
  	 * a background thread. Take this opportunity to initialize and free
  	 * any remaining vm_pages that were delayed earlier by pmap_startup().
  	 */
-+	startup_checkpoint("bootstrap: vm_free_delayed_pages enter");
++	startup_checkpoint("c13");
  	vm_free_delayed_pages();
-+	startup_checkpoint("bootstrap: vm_free_delayed_pages returned");
++	startup_checkpoint("c14");
  #endif /* XNU_VM_HAS_DELAYED_PAGES */
  
-+	startup_checkpoint("bootstrap: vm_pages_array_finalize enter");
++	startup_checkpoint("c15");
  	vm_pages_array_finalize();
-+	startup_checkpoint("bootstrap: vm_pages_array_finalize returned");
++	startup_checkpoint("c16");
  
  	/*
  	 *	Become the pageout daemon.
  	 */
-+	startup_checkpoint("bootstrap: vm_pageout enter");
++	startup_checkpoint("c17");
  	vm_pageout();
  	/*NOTREACHED*/
  }
@@ -73,35 +73,35 @@ diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
  {
  	proc_t p = current_proc();
  
-+	bsd_init_checkpoint("pid1: process_name enter");
++	bsd_init_checkpoint("c18");
  	process_name("init", p);
-+	bsd_init_checkpoint("pid1: process_name returned");
++	bsd_init_checkpoint("c19");
  
  	/* Set up exception-to-signal reflection */
-+	bsd_init_checkpoint("pid1: ux_handler_setup enter");
++	bsd_init_checkpoint("c20");
  	ux_handler_setup();
-+	bsd_init_checkpoint("pid1: ux_handler_setup returned");
++	bsd_init_checkpoint("c21");
  
  #if CONFIG_MACF
 -	mac_cred_label_associate_user(proc_ucred_unsafe(p)); /* in init */
 -#endif
 -
-+	bsd_init_checkpoint("pid1: mac_cred_label_associate_user enter");
++	bsd_init_checkpoint("c22");
 +	mac_cred_label_associate_user(proc_ucred_unsafe(p));
-+	bsd_init_checkpoint("pid1: mac_cred_label_associate_user returned"); /* in init */
++	bsd_init_checkpoint("c23"); /* in init */
 +#endif
 +
-+	bsd_init_checkpoint("pid1: vm_init_before_launchd enter");
++	bsd_init_checkpoint("c24");
  	vm_init_before_launchd();
-+	bsd_init_checkpoint("pid1: vm_init_before_launchd returned");
++	bsd_init_checkpoint("c25");
  
  #if CONFIG_XNUPOST
-+	bsd_init_checkpoint("pid1: bsd_list_tests enter");
++	bsd_init_checkpoint("c26");
  	int result = bsd_list_tests();
-+	bsd_init_checkpoint("pid1: bsd_list_tests returned");
-+	bsd_init_checkpoint("pid1: bsd_do_post enter");
++	bsd_init_checkpoint("c27");
++	bsd_init_checkpoint("c28");
  	result = bsd_do_post();
-+	bsd_init_checkpoint("pid1: bsd_do_post returned");
++	bsd_init_checkpoint("c29");
  	if (result != 0) {
  		panic("bsd_do_post: Tests failed with result = 0x%08x", result);
  	}
@@ -109,9 +109,9 @@ diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
  
  	bsd_init_kprintf("bsd_do_post - done");
  
-+	bsd_init_checkpoint("pid1: load_init_program enter");
++	bsd_init_checkpoint("c30");
  	load_init_program(p);
-+	bsd_init_checkpoint("pid1: load_init_program returned");
++	bsd_init_checkpoint("c31");
  	lock_trace = 1;
  }
  
