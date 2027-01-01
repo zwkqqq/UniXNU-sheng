@@ -186,6 +186,9 @@ jobs:
       - name: Patch ShengUfs root partition name (dual-boot)
         working-directory: device
         run: python3 scripts/patch-ufs-partition.py
+      - name: Patch ShengUfs ESP block device (dual-boot)
+        working-directory: device
+        run: python3 scripts/patch-ufs-esp.py
       - name: Repair cached Mesa cross file
         run: |
           python3 - <<'PY'
