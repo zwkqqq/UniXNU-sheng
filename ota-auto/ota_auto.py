@@ -292,14 +292,14 @@ def publish(version, dist, notes):
             continue
         data = p.read_bytes()
         url = up + "?name=" + urllib.parse.quote(name)
-        req = urllib.request.Request(url, data=data, method="POST",
-                                     headers={"Authorization": "Bearer " + tok(),
-                                              "Content-Type": "application/octet-stream",
-                                              "Accept": "application/vnd.github+json",
-                                              "User-Agent": "unixnu-ota-auto",
-                                              "Content-Length": str(len(data))})
         for attempt in range(5):
             try:
+                req = urllib.request.Request(url, data=data, method="POST",
+                                             headers={"Authorization": "Bearer " + tok(),
+                                                      "Content-Type": "application/octet-stream",
+                                                      "Accept": "application/vnd.github+json",
+                                                      "User-Agent": "unixnu-ota-auto",
+                                                      "Content-Length": str(len(data))})
                 with urllib.request.urlopen(req, timeout=600) as r:
                     a = json.loads(r.read())
                 log("   uploaded", name, a.get("size"))
