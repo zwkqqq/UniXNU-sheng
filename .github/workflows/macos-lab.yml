@@ -98,6 +98,7 @@ jobs:
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/adreno-metal-bridge
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/m2v-target
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/mesa-tu-macos27
+            UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/mesa-tu-macos27.cross
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr
             device/drivers/Ath12kWifi/deps
             device/.cache/firmware
@@ -185,6 +186,29 @@ jobs:
       - name: Patch ShengUfs root partition name (dual-boot)
         working-directory: device
         run: python3 scripts/patch-ufs-partition.py
+      - name: Repair cached Mesa cross file
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          from pathlib import Path
+          root = Path('UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree')
+          out = root / 'build/mesa-tu-macos27'
+          cross = root / 'build/mesa-tu-macos27.cross'
+          if (out / 'build.ninja').exists() and not cross.exists():
+              def read(cmd): return subprocess.check_output(cmd, text=True).strip()
+              sdk = read(['xcrun', '--sdk', 'macosx', '--show-sdk-path'])
+              find = lambda tool: read(['xcrun', '--sdk', 'macosx', '--find', tool])
+              flags = ['-target', 'arm64e-apple-macos27.0', '-isysroot', sdk, '-fstack-protector-strong']
+              cross.write_text(
+                  '[binaries]\nc = %r\ncpp = %r\nobjc = %r\nar = %r\nstrip = %r\npkg-config = \'/usr/bin/false\'\n'
+                  % (find('clang'), find('clang++'), find('clang'), find('ar'), find('strip')) +
+                  "[host_machine]\nsystem = 'darwin'\ncpu_family = 'aarch64'\ncpu = 'arm64'\nendian = 'little'\n"
+                  "[properties]\nneeds_exe_wrapper = true\n[built-in options]\n" +
+                  ''.join('%s = %r\n' % (k, flags) for k in ('c_args', 'cpp_args', 'objc_args', 'c_link_args', 'cpp_link_args', 'objc_link_args')))
+              print('restored', cross)
+          else:
+              print('cross file present or no cached build directory; nothing to do')
+          PY
       - name: Build images
         id: build-images
         working-directory: device
@@ -256,6 +280,7 @@ jobs:
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/adreno-metal-bridge
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/m2v-target
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/mesa-tu-macos27
+            UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/tree/build/mesa-tu-macos27.cross
             UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr
             device/drivers/Ath12kWifi/deps
             device/.cache/firmware
