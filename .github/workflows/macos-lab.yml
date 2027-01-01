@@ -182,6 +182,9 @@ jobs:
           else
             python3 ../device/scripts/prepare-macos-install.py --reuse-policies
           fi
+      - name: Patch ShengUfs root partition name (dual-boot)
+        working-directory: device
+        run: python3 scripts/patch-ufs-partition.py
       - name: Build images
         id: build-images
         working-directory: device
