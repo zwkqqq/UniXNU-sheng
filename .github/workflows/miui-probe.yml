@@ -1,0 +1,13 @@
+name: MIUI CDN probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Measure Xiaomi CDN download speed
+        run: |
+          U="https://cdnorg.d.miui.com/OS3.0.303.0.WNXCNXM/sheng_images_OS3.0.303.0.WNXCNXM_20260416.0000.00_16.0_cn_a77dd69ec4.tgz"
+          curl -sS -I "$U" | head -20
+          curl -sS --max-time 120 -r 0-104857599 -o /dev/null \
+            -w "100MB range: speed=%{speed_download} B/s time=%{time_total}s size=%{size_download}\n" "$U"
