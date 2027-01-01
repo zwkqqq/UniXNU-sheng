@@ -1,0 +1,42 @@
+name: OTA channel auto publish
+
+# Scheduled workflows only run from the default branch (main).  The maintainer
+# scripts live next to this workflow and are checked out with it.
+on:
+  schedule:
+    - cron: '0 1 * * *'   # 01:00 UTC = 09:00 Asia/Shanghai
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 只巡检上游，不编译、不发布
+        type: boolean
+        default: true
+      force:
+        description: 上游无新版也强制走一次完整链路（调试用）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ota-auto
+  cancel-in-progress: false
+
+jobs:
+  auto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OTA_PAT: ${{ secrets.OTA_PAT }}
+      OTA_ED25519_PRIV: ${{ secrets.OTA_ED25519_PRIV }}
+      OTA_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+      OTA_FORCE: ${{ inputs.force && '1' || '0' }}
+    steps:
+      - name: Check out maintainer scripts
+        uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run OTA channel maintainer
+        run: python3 ota-auto/ota_auto.py auto
