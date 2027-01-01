@@ -100,12 +100,20 @@ def vtuple(v):
 def download_asset(aid):
     """Release assets must be fetched with Accept: application/octet-stream."""
     url = f"https://api.github.com/repos/{REPO}/releases/assets/{aid}"
-    req = urllib.request.Request(url, method="GET",
-                                 headers={"Authorization": "Bearer " + tok(),
-                                          "Accept": "application/octet-stream",
-                                          "User-Agent": "unixnu-ota-auto"})
-    with urllib.request.urlopen(req, timeout=600) as r:
-        return r.read()
+    last = None
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, method="GET",
+                                         headers={"Authorization": "Bearer " + tok(),
+                                                  "Accept": "application/octet-stream",
+                                                  "User-Agent": "unixnu-ota-auto"})
+            with urllib.request.urlopen(req, timeout=600) as r:
+                return r.read()
+        except Exception as e:
+            last = e
+            log("[!] asset download retry", attempt, repr(e)[:160])
+            time.sleep(3 * (attempt + 1))
+    raise last
 
 
 def own_epoch(rel):
