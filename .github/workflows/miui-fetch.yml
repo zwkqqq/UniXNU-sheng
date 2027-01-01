@@ -1,0 +1,46 @@
+name: MIUI ROM fetch and split
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: miui-rom-fetch
+  cancel-in-progress: false
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Download the 9.57 GB ROM in six range parts
+        run: |
+          set -euo pipefail
+          U="https://cdnorg.d.miui.com/OS3.0.303.0.WNXCNXM/sheng_images_OS3.0.303.0.WNXCNXM_20260416.0000.00_16.0_cn_a77dd69ec4.tgz"
+          TOTAL=9574943737
+          PART=1595823956
+          mkdir parts
+          for i in 0 1 2 3 4 5; do
+            s=$((i*PART)); e=$((s+PART-1))
+            if [ "$i" -eq 5 ]; then e=$((TOTAL-1)); fi
+            echo "== part $i bytes $s-$e =="
+            curl -sS --retry 6 --retry-delay 15 --retry-all-errors --max-time 7000 \
+              -r "$s-$e" -o "parts/rom.part_0$i" \
+              -w "part $i: %{size_download} bytes in %{time_total}s (%{speed_download} B/s)\n" "$U"
+            test "$(stat -c%s parts/rom.part_0$i)" -eq "$((e-s+1))"
+          done
+          echo "== verify total =="
+          SUM=$(cat parts/rom.part_* | wc -c)
+          echo "total bytes $SUM"
+          test "$SUM" -eq "$TOTAL"
+          sha256sum parts/rom.part_* > parts/SHA256SUMS.txt
+          cat parts/SHA256SUMS.txt
+      - name: Publish parts as release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="miui-OS3.0.303.0.WNXCNXM"
+          gh release create "$TAG" parts/* \
+            --title "Xiaomi Pad 6S Pro (sheng) OS3.0.303.0.WNXCNXM line-flash ROM (split)" \
+            --notes "Original 9,574,943,737-byte tgz split into 6 parts of 1,595,823,956 bytes (last part shorter). Concatenate rom.part_00..rom.part_05 in order to rebuild the tgz; SHA256SUMS.txt lists part hashes. Source: cdnorg.d.miui.com/OS3.0.303.0.WNXCNXM/sheng_images_OS3.0.303.0.WNXCNXM_20260416.0000.00_16.0_cn_a77dd69ec4.tgz" \
+            || gh release upload "$TAG" parts/* --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | [.name, .size] | @tsv'
