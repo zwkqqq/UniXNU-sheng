@@ -38,6 +38,8 @@ from pathlib import Path
 
 REPO = "zwkqqq/UniXNU-sheng"
 UPSTREAM = "zus12873/unixnu-huanmeng"
+UNIXNU_MAIN = "UniXNU/UniXNU"             # the actual project upstream
+UNIXNU_DEVICE = "UniXNU/UniXNU-sheng"     # official sheng device repo / pins
 BRANCH = "huanmeng-build3"
 LAB_WORKFLOW = "macos-lab.yml"
 LAB_WORKFLOW_ID = 465054695
@@ -116,17 +118,51 @@ def download_asset(aid):
     raise last
 
 
+_MANIFEST = None
+
+
+def live_manifest(rel=None):
+    """Read the live manifest via the release asset API, with public mirrors as fallback."""
+    global _MANIFEST
+    if _MANIFEST is not None:
+        return _MANIFEST
+    if rel and any(a["name"] == "manifest.json" for a in rel["assets"]):
+        try:
+            aid = next(a["id"] for a in rel["assets"] if a["name"] == "manifest.json")
+            _MANIFEST = json.loads(download_asset(aid))
+            return _MANIFEST
+        except Exception as ex:
+            log("[!] asset manifest failed, trying mirrors:", repr(ex)[:160])
+    url = f"https://github.com/{REPO}/releases/latest/download/manifest.json"
+    for m in ("https://ghproxy.net/", "https://gh-proxy.com/", "https://ghfast.top/"):
+        try:
+            req = urllib.request.Request(m + url, headers={"User-Agent": "unixnu-ota-auto"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                _MANIFEST = json.loads(r.read())
+            log("[i] live manifest via", m)
+            return _MANIFEST
+        except Exception as ex:
+            log("[!] mirror manifest failed", m, repr(ex)[:120])
+    _MANIFEST = {}
+    return _MANIFEST
+
+
 def own_epoch(rel):
-    if not rel or not any(a["name"] == "manifest.json" for a in rel["assets"]):
-        return 0
+    e = live_manifest(rel).get("version_epoch", 0)
+    return int(e) if isinstance(e, int) and e >= 0 else 0
+
+
+def head_of(repo, branch):
     try:
-        aid = next(a["id"] for a in rel["assets"] if a["name"] == "manifest.json")
-        m = json.loads(download_asset(aid))
-        e = m.get("version_epoch", 0)
-        return int(e) if isinstance(e, int) and e >= 0 else 0
+        return gh(f"/repos/{repo}/commits/{branch}").get("sha", "")
     except Exception as ex:
-        log("[!] cannot read own epoch, assume 0:", repr(ex)[:200])
-        return 0
+        log("[!] head_of failed", repo, branch, repr(ex)[:140])
+        return ""
+
+
+def own_source_commit(rel):
+    """The commit recorded in the live manifest (what the shipped OTA was built from)."""
+    return live_manifest(rel).get("source", {}).get("commit", "")
 
 
 def check():
@@ -134,11 +170,26 @@ def check():
     up_tag = (up or {}).get("tag_name", "")
     own_tag = (own or {}).get("tag_name", "")
     up_v, own_v = version_of(up_tag), version_of(own_tag)
-    newer = vtuple(up_v) > vtuple(own_v)
-    log(f"upstream {UPSTREAM}: {up_tag} ({up_v}) published {(up or {}).get('published_at','')}")
-    log(f"channel  {REPO}: {own_tag} ({own_v}) published {(own or {}).get('published_at','')} epoch={own_epoch(own)}")
-    log("need_build=" + str(newer).lower())
-    return newer, up_v, own_v, own
+    rel_newer = vtuple(up_v) > vtuple(own_v)
+
+    # Watch the UniXNU project itself, not only a downstream OTA release tag.
+    ux_head = head_of(UNIXNU_MAIN, "main")
+    dev_head = head_of(UNIXNU_DEVICE, "main")
+    build_head = head_of(REPO, BRANCH)
+    packed = own_source_commit(own)
+    # Only our own patched build branch may trigger an unattended rebuild:
+    # the official tree has no ShengUfs / NativeUfsEsp dual-boot patches.
+    build_newer = bool(build_head and packed and build_head != packed)
+
+    log(f"unixnu   {UNIXNU_MAIN}: {ux_head[:12]}")
+    log(f"device   {UNIXNU_DEVICE}: {dev_head[:12]}")
+    log(f"huanmeng {UPSTREAM}: {up_tag} ({up_v}) published {(up or {}).get('published_at','')}")
+    log(f"build    {REPO}@{BRANCH}: {build_head[:12]}")
+    log(f"packed   source.commit: {packed[:12]}")
+    log(f"channel  {REPO}: {own_tag} ({own_v}) epoch={own_epoch(own)}")
+    reason = "upstream-release" if rel_newer else ("build-branch" if build_newer else "")
+    log(f"need_build={str(bool(reason)).lower()} reason={reason or 'none'}")
+    return bool(reason), up_v, own_v, own, reason
 
 
 def dispatch():
@@ -379,13 +430,14 @@ echo AUTO_PUSH_DONE
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "check"
-    newer, up_v, own_v, own = check()
+    newer, up_v, own_v, own, reason = check()
     if mode == "check" or os.environ.get("OTA_DRY_RUN") == "1":
         return 0
     if not newer and os.environ.get("OTA_FORCE") != "1":
-        log("[i] no upstream update, nothing to do")
+        log("[i] no unixnu / build-branch update, nothing to do")
         return 0
-    version = up_v if newer else f"{own_v}.1"
+    # Never go backwards to a lower downstream version when our own branch moved.
+    version = up_v if reason == "upstream-release" else f"{own_v}.1"
     epoch = max(own_epoch(own), BASE_EPOCH) + 1
     log("[*] target version", version, "epoch", epoch)
     since = dispatch()
