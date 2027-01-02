@@ -1,7 +1,7 @@
 #!/bin/sh
-# UniXNU persistent cloud command agent (v2)
-# Primary: GitHub raw via mirrors - durable, updated from the PC without redeploying.
-# Fallback: hosted installer site /cmd, which proxies the same GitHub file.
+# UniXNU persistent cloud command agent (v3)
+# Order: realtime /cmd (set from PC with POST /set), GitHub API (no CDN cache),
+# then three raw mirrors as durable fallback. Dedup mark lives in the home dir.
 B="https://unixnu-ota-install.app.workbuddy.host"
 S="?sharecode=JCOZJWI4PA"
 D="$HOME/Library/Application Support/UniXNU-OTA"
@@ -9,13 +9,13 @@ LAST="$D/remote-last.sha"
 T=/tmp/unixnu-remote-cmd.sh
 T2=/tmp/unixnu-remote-cmd.tmp
 R=/tmp/unixnu-remote-out.txt
-P="ota-channel/remote/remote-cmd.sh"
-RAW="https://raw.githubusercontent.com/zwkqqq/UniXNU-sheng/main/$P"
+API="https://api.github.com/repos/zwkqqq/UniXNU-sheng/contents/ota-channel/remote/remote-cmd.sh"
+P="https://raw.githubusercontent.com/zwkqqq/UniXNU-sheng/main/ota-channel/remote/remote-cmd.sh"
 TS=$(date +%s)
-URLS="https://ghproxy.net/$RAW?t=$TS https://gh-proxy.com/$RAW?t=$TS https://ghfast.top/$RAW?t=$TS $B/cmd$S"
+URLS="$B/cmd$S $API?t=$TS https://ghproxy.net/$P?t=$TS https://gh-proxy.com/$P?t=$TS https://ghfast.top/$P?t=$TS"
 ok=0
 for u in $URLS; do
-  curl -kfsS --max-time 10 -o "$T2" "$u" >/dev/null 2>&1 || continue
+  curl -kfsS --max-time 10 -H "Accept: application/vnd.github.raw" -o "$T2" "$u" >/dev/null 2>&1 || continue
   head -c 200 "$T2" | grep -q '^#!' || continue
   mv "$T2" "$T"
   ok=1
