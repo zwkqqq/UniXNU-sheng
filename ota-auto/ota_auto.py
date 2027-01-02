@@ -8,10 +8,16 @@ and the OTA publisher's ssh-keygen signature.
 Flow:
   check:  compare upstream zus12873/unixnu-huanmeng /releases/latest with our
           zwkqqq/UniXNU-sheng /releases/latest
-  auto:   if upstream is newer -> dispatch macos-lab.yml on huanmeng-build3 ->
-          wait for the run -> range-download data.dbr/payload.img/manifest from
-          the artifact -> rebuild the EFI stage -> pack+sign a new OTA release
-          -> publish it and verify the live manifest
+  auto:   1) ota_sync.run_sync() ports official UniXNU / UniXNU-sheng updates
+             into an isolated verification branch (whitelisted incremental
+             diff, protected dual-boot blobs byte-checked, core pin bump);
+          2) macos-lab.yml builds that branch as a gate; only success promotes
+             huanmeng-build3;
+          3) reuse that build's artifact -> range-download data.dbr/payload.img/
+             manifest -> rebuild the EFI stage -> pack+sign a new OTA release
+             -> publish it, verify the live manifest and auto-push to the tablet.
+          If no sync happened, fall back to the huanmeng release / manual
+          build-branch triggers.
 
 Hard rules (same as the local workflow):
   * never copy the upstream ota-*.tar.gz into our channel: upstream payloads do
@@ -35,6 +41,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+import ota_sync
 
 REPO = "zwkqqq/UniXNU-sheng"
 UPSTREAM = "zus12873/unixnu-huanmeng"
@@ -192,19 +200,21 @@ def check():
     return bool(reason), up_v, own_v, own, reason
 
 
-def dispatch():
-    log("[*] dispatching", LAB_WORKFLOW, "on", BRANCH)
+def dispatch(ref=None):
+    ref = ref or BRANCH
+    log("[*] dispatching", LAB_WORKFLOW, "on", ref)
     repo_api(f"/actions/workflows/{LAB_WORKFLOW}/dispatches", method="POST",
-             data={"ref": BRANCH, "inputs": {"root_storage": "true"}})
+             data={"ref": ref, "inputs": {"root_storage": "true"}})
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 30))
 
 
-def find_run(since):
+def find_run(since, head_branch=None):
     """Find the macos-lab run created right after our dispatch."""
+    head_branch = head_branch or BRANCH
     for attempt in range(20):
         runs = repo_api("/actions/runs?per_page=30")["workflow_runs"]
         for r in runs:
-            if (r.get("workflow_id") == LAB_WORKFLOW_ID and r.get("head_branch") == BRANCH
+            if (r.get("workflow_id") == LAB_WORKFLOW_ID and r.get("head_branch") == head_branch
                     and r.get("created_at", "") >= since
                     and r.get("event") == "workflow_dispatch"):
                 return r["id"]
@@ -431,18 +441,53 @@ echo AUTO_PUSH_DONE
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "check"
     newer, up_v, own_v, own, reason = check()
+    if mode == "sync":
+        # Debug / first-baseline entry point: port only, never build or publish.
+        r = ota_sync.run_sync()
+        log("SYNC_RESULT", json.dumps({k: v for k, v in r.items()
+                                       if k not in ("state", "state_sha")}, ensure_ascii=False))
+        return 0
     if mode == "check" or os.environ.get("OTA_DRY_RUN") == "1":
         return 0
-    if not newer and os.environ.get("OTA_FORCE") != "1":
-        log("[i] no unixnu / build-branch update, nothing to do")
-        return 0
+
+    # --- 1) automatic official port, gated by a real build -----------------
+    run_id = None
+    sync_res = None
+    try:
+        sync_res = ota_sync.run_sync()
+    except Exception as ex:
+        log("[!] upstream sync failed (channel continues):", repr(ex)[:240])
+        ota_sync.notify("OTA_SYNC_ERROR")
+    if sync_res and sync_res.get("changed"):
+        try:
+            since = dispatch(sync_res["branch"])
+            rid = find_run(since, sync_res["branch"])
+            wait_run(rid)
+            ota_sync.promote(sync_res["commit"])
+            ota_sync.mark_success(sync_res)
+            run_id, reason = rid, "upstream-port"
+            log("[OK] official port passed build gate; reusing run", run_id)
+        except Exception as ex:
+            log("[!] build gate failed, NOT promoting:", repr(ex)[:240])
+            try:
+                ota_sync.mark_failed(sync_res, ex)
+            except Exception as e2:
+                log("[!] could not record gate failure:", repr(e2)[:180])
+            ota_sync.notify("OTA_SYNC_GATE_FAILED")
+
+    # --- 2) fall back to huanmeng release / manual branch movement ---------
+    if run_id is None:
+        if not newer and os.environ.get("OTA_FORCE") != "1":
+            log("[i] no unixnu / build-branch update, nothing to do")
+            return 0
+        since = dispatch()
+        run_id = find_run(since)
+        wait_run(run_id)
+
     # Never go backwards to a lower downstream version when our own branch moved.
     version = up_v if reason == "upstream-release" else f"{own_v}.1"
     epoch = max(own_epoch(own), BASE_EPOCH) + 1
     log("[*] target version", version, "epoch", epoch)
-    since = dispatch()
-    run_id = find_run(since)
-    wait_run(run_id)
     outdir, man, cmdline = fetch_inputs(run_id)
     stage = assemble_stage(outdir, cmdline)
     dist, notes = pack(version, epoch, stage)
