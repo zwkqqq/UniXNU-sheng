@@ -15,9 +15,13 @@ on:
         description: 上游无新版也强制走一次完整链路（调试用）
         type: boolean
         default: false
+      sync_only:
+        description: 只做官方更新移植与门禁准备，不出包
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ota-auto
@@ -38,5 +42,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Port official updates only
+        if: ${{ inputs.sync_only }}
+        run: python3 ota-auto/ota_auto.py sync
       - name: Run OTA channel maintainer
+        if: ${{ !inputs.sync_only }}
         run: python3 ota-auto/ota_auto.py auto
